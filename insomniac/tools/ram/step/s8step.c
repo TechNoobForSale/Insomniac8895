@@ -25,9 +25,9 @@ static int slot_get(char *buf, const struct kernel_param *kp)
 {
 	u32 w = rd(WRITE_CORR(0, SLOT));
 
-	return sprintf(buf, "clock %u timing %08x phy %08x mode %x crossbar source %u correction %d,%d\n",
+	return sprintf(buf, "clock %u timing %08x phy %08x mode %x crossbar source %x correction %d,%d\n",
 		       (rd(PLL(SLOT)) >> 16) * 13 / 3, rd(TIMING(SLOT) + 4), rd(PHY(SLOT)), rd(MODE(SLOT) + 4),
-		       rd(SOURCE(SLOT)) >> 16 & 0xff, (s8)(w >> 16), (s8)(w >> 24));
+		       rd(SOURCE(SLOT)) >> 8 & 0xffff, (s8)(w >> 16), (s8)(w >> 24));
 }
 static int slot_set(const char *val, const struct kernel_param *kp)
 {

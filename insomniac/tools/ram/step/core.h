@@ -5,14 +5,16 @@
  *
  * The RAM steps 2093 and 2002 exist in the tables, but Samsung switched them
  * off, so the bootloader never trained them: their data line corrections are
- * empty and their PHY word names a speed the PHY was not trained at. A switch to
- * them freezes the phone. So the slot of 2002 gets a copy of the trained 1794
- * step, and from there only the clock goes up.
+ * empty and their PHY word names a speed the PHY was not trained at. They also
+ * move the crossbar to another clock source, 933 to 1066 MHz, and with that the
+ * phone froze at the switch. So the slot of 2002 gets a copy of the trained 1794
+ * step, and from there the RAM's and the crossbar's clock go up one at a time.
  */
 #define CURRENT		0x8f48		/* kHz of the step the RAM is at */
 #define FVMAP		0x9400		/* clocks: the first header is the RAM's */
 #define PLL(row)	(0x9500 + 4 * (row))	/* M << 16 | P << 8 | S */
-#define SOURCE(row)	(0x956c + 4 * (row))	/* byte 2: source of the crossbar's clock */
+#define PLL_BAR(n)	(0x953c + 4 * (n))	/* settings of the crossbar's clock source, 0 = stock, 1 is unused */
+#define SOURCE(row)	(0x956c + 4 * (row))	/* byte 1: which PLL_BAR, byte 2: source of the crossbar */
 #define WAIT(row)	(0x9ac8 + 4 * (row))	/* clocks per microsecond for the switch */
 #define TIMING(row)	(0x9c20 + 0x70 * (row))	/* controller */
 #define TIMING_WORDS	28
@@ -26,7 +28,7 @@
 #define SLOT	1		/* 2002 */
 #define GOOD	2		/* 1794, the fastest one that was trained */
 
-static u32 old_pll, old_source, old_wait, old_phy, old_timing[2][TIMING_WORDS], old_mode[2][MODE_WORDS];
+static u32 old_pll, old_bar, old_source, old_wait, old_phy, old_timing[2][TIMING_WORDS], old_mode[2][MODE_WORDS];
 static u32 old_rcorr[4], old_wcorr[4];
 
 /* 0 if this is the untouched table of an Exynos 8895 */
@@ -40,6 +42,8 @@ static int core_check(void)
 	for (i = 0; i < 3; i++)
 		if (rd(PLL(i)) != pll[i] || rd(PHY(i)) >> 20 != mhz[i] || rd(SOURCE(i)) != (i | (i == 2) << 16))
 			return 2 + i;
+	if (rd(PLL_BAR(0)) != 0x011f0400 || rd(PLL_BAR(1)) != 0x011f0400)
+		return 6;
 	for (ch = 0; ch < 4; ch++)
 		if (rd(READ_CORR(ch, SLOT)) >> 16 || rd(WRITE_CORR(ch, SLOT)) >> 16)
 			return 5;
@@ -50,6 +54,7 @@ static void core_save(void)
 	int i, r;
 
 	old_pll = rd(PLL(SLOT));
+	old_bar = rd(PLL_BAR(1));
 	old_source = rd(SOURCE(SLOT));
 	old_wait = rd(WAIT(SLOT));
 	old_phy = rd(PHY(SLOT));
@@ -70,6 +75,7 @@ static void core_restore(void)
 
 	wr(PLL(SLOT), old_pll);
 	wr(SOURCE(SLOT), old_source);
+	wr(PLL_BAR(1), old_bar);
 	wr(WAIT(SLOT), old_wait);
 	wr(PHY(SLOT), old_phy);
 	for (i = 0; i < TIMING_WORDS; i++)
@@ -84,7 +90,8 @@ static void core_restore(void)
 /*
  * clock	MHz, 1794 to 2093 in steps of 13 (the clock source runs at 26 MHz * M / 3)
  * timing	whose timings: 1794, 2002 or 2093
- * bar		crossbar: 933 (as at 1794) or 1066
+ * bar		crossbar: 933 = as at 1794, 936 to 1170 in steps of 13 = the same source with a
+ *		faster clock (26 MHz * M / 8), 0 = Samsung's other source for this slot, 1066
  * corr		added to the write corrections of 1794
  */
 static int core_set(int clock, int timing, int bar, int corr)
@@ -92,11 +99,12 @@ static int core_set(int clock, int timing, int bar, int corr)
 	int from = timing == 1794 ? GOOD : timing == 2002 ? 1 : timing == 2093 ? 0 : -1, i;
 	u32 v;
 
-	if (clock < 1794 || clock > 2093 || clock % 13 || from < 0 || (bar != 933 && bar != 1066) || corr < -12 || corr > 12)
+	if (clock < 1794 || clock > 2093 || clock % 13 || from < 0 || (bar && bar != 933 && (bar < 936 || bar > 1170 || bar % 13)) || corr < -12 || corr > 12)
 		return -1;
 	wr(PLL(SLOT), clock * 3 / 13 << 16 | 3 << 8);
-	wr(SOURCE(SLOT), SLOT | (bar == 933) << 16);
-	wr(WAIT(SLOT), (bar == 933 ? 933 : 1000) | (clock / 2 > 1000 ? 1000 : clock / 2) << 16);
+	wr(PLL_BAR(1), bar > 933 ? bar * 4 / 13 << 16 | 4 << 8 : old_bar);
+	wr(SOURCE(SLOT), SLOT | (bar > 933) << 8 | !!bar << 16);
+	wr(WAIT(SLOT), (bar && bar < 1000 ? bar : 1000) | (clock / 2 > 1000 ? 1000 : clock / 2) << 16);
 	for (i = 0; i < TIMING_WORDS; i++)
 		wr(TIMING(SLOT) + 4 * i, from == GOOD ? rd(TIMING(GOOD) + 4 * i) : old_timing[from][i]);
 	for (i = 0; i < MODE_WORDS; i++)

@@ -1,9 +1,13 @@
 #!/system/bin/sh
-# Galaxy S8, Insomniac kernel 0.2: takes the trained 1794 step of the RAM and raises
-# only its clock, 26 MHz at a time, up to 2002. Needs root, s8ram and s8step.ko in the
-# same folder.	sh s8_step.sh		(sh s8_step.sh new = forget earlier results)
-# Every step is written to s8step.txt before it is tried. After a freeze or a restart
-# just start it again: it notes the step that failed and goes on without it. Nothing
+# Galaxy S8, Insomniac kernel 0.2: raises the RAM's clock (up to 2002) and the crossbar's
+# clock (933 to 1170) apart from each other, starting from the trained 1794 step. Then
+# each of them alone and both together for a minute, and their speed against stock.
+# Needs root, s8ram and s8step.ko in the same folder.
+#	sh s8_step.sh		start, or go on after a freeze
+#	sh s8_step.sh stop	stop it, also when the connection was cut
+#	sh s8_step.sh new	forget earlier results
+# Every step is written to s8step.txt before it is tried. If the phone restarted in the
+# middle of a step, the next start notes it as failed and goes on without it. Nothing
 # stays, every restart brings the stock tables back.
 R=$S8_ROOT
 D=$(cd "$(dirname "$0")" && pwd)
@@ -12,31 +16,72 @@ P=$R/sys/module/s8step/parameters
 LOG=$D/s8step.txt
 SEC=${SEC:-4}
 LONG=${LONG:-60}
+RAM_MV=${RAM_MV:-900}
+BAR_MV=${BAR_MV:-850}
+HEAT=${HEAT:-100}
+CPUT=$R/sys/power/cpu_dvfs_max_temp
+GPUT=$R/sys/kernel/gpu/gpu_dvfs_max_temp
+BOOT=$(cat $R/proc/sys/kernel/random/boot_id)
 
 [ "$(id -u)" = 0 ] || { echo "This needs root: su -c \"sh $0\""; exit 1; }
+other=$(cat $D/s8step.pid 2>/dev/null)
+if [ -n "$other" ] && grep -q s8_step $R/proc/$other/cmdline 2>/dev/null; then
+	[ "$1" = stop ] && { kill $other; echo "Stopping it, this can take a minute."; exit 0; }
+	echo "It is still running in the background. This shows how far it is:  tail $LOG"
+	exit 1
+fi
+[ "$1" = stop ] && { echo "It is not running."; exit 0; }
 [ "$1" = new ] && rm -f $LOG
 touch $LOG
-[ -d $P ] || insmod $D/s8step.ko || { echo "s8step.ko does not load. It needs the Insomniac kernel 0.2, this is $(uname -r)."; exit 1; }
+echo $$ > $D/s8step.pid
+# the file first: it counts, also when nobody is connected any more
+say() { echo "$@" >> $LOG; sync; echo "$@" 2>/dev/null; }
+trap '' PIPE HUP
+echo 1794000 > $M/max_freq
+sleep 0.3
+[ -d $P ] && rmmod s8step
+insmod $D/s8step.ko || { echo "s8step.ko does not load. It needs the Insomniac kernel 0.2, this is $(uname -r)."; rm -f $D/s8step.pid; exit 1; }
 chmod 755 $D/s8ram
-say() { echo "$@"; echo "$@" >> $LOG; sync; }
 finish() {
-	trap - EXIT
+	trap '' EXIT INT TERM
+	[ -n "$busy" ] && kill $busy 2>/dev/null
 	echo 1794000 > $M/max_freq
+	[ -n "$heat_c" ] && echo $heat_c > $CPUT
+	[ -n "$heat_g" ] && echo $heat_g > $GPUT
 	echo s8step > $R/sys/power/wake_unlock
 	sleep 0.3
 	rmmod s8step
-	echo "RAM is back at 1794 MHz. The voltages go back with the next restart."
+	rm -f $D/s8step.pid $D/now.out $D/s8ram.out
+	echo "RAM, crossbar and heat limits are back at what they were. The voltages go back with the next restart." 2>/dev/null
 	exit ${1:-1}
 }
-trap finish INT TERM HUP EXIT
+limit() { sed -n 's/^\[max_temp_user][^0-9]*\([0-9]*\).*/\1/p' $1; }
+heat_c=$(limit $CPUT)
+heat_g=$(limit $GPUT)
+trap finish INT TERM EXIT
 echo s8step > $R/sys/power/wake_lock
-echo 1794000 > $M/max_freq
+# the 70 degrees after a restart slow the big cores down after half a minute, that spoils the speeds
+echo $HEAT > $CPUT
+echo $HEAT > $GPUT
 # enough voltage for all steps, so that it can't be the reason. The lowest one that holds comes later.
-echo "0 2002000 900000" > $R/sys/power/update_dvfs_table
-echo "1 667000 850000" > $R/sys/power/update_dvfs_table
+echo "0 2002000 ${RAM_MV}000" > $R/sys/power/update_dvfs_table
+echo "1 667000 ${BAR_MV}000" > $R/sys/power/update_dvfs_table
+for r in $R/sys/class/regulator/*; do
+	case "$(cat $r/name 2>/dev/null)" in vdd_mif) VR=$r/microvolts;; vdd_int) VB=$r/microvolts;; esac
+done
 
 ok() { grep -q "^OK $1$" $LOG; }
-failed() { ! ok $1 && grep -q "^TRY $1:" $LOG; }
+# failed: wrong data, or the phone has restarted since the step began. Only the connection cut: it is tried again.
+failed() {
+	ok $1 && return 1
+	grep -q "^BAD $1$" $LOG && return 0
+	grep -q "^TRY $1:" $LOG && [ "$(grep "^BOOT $1 " $LOG | tail -n 1)" != "BOOT $1 $BOOT" ]
+}
+now() {
+	n=$(cat $P/now)
+	[ -n "$VR" ] && [ -n "$VB" ] && n="$n, $(($(cat $VR) / 1000)) mV RAM, $(($(cat $VB) / 1000)) mV crossbar"
+	echo "$n" > $D/now.out
+}
 # try <key> <seconds> "<slot>" <text>: 0 = passed now or earlier, 1 = failed earlier
 try() {
 	ok $1 && return 0
@@ -46,53 +91,94 @@ try() {
 	fi
 	sleep 0.3
 	echo "$3" > $P/slot || { say "  s8step refused $3"; finish; }
+	echo "BOOT $1 $BOOT" >> $LOG
 	say "TRY $1: $4"
-	(sleep 2; cat $P/now > $D/now.out) &
+	( sleep 2; now; s=2
+	  while [ $((s + 10)) -lt $2 ]; do sleep 10; s=$((s + 10)); say "  $s seconds"; done ) &
+	busy=$!
 	$D/s8ram check 2002 $2 > $D/s8ram.out; rc=$?
-	wait
+	wait $busy
+	busy=
 	now=$(cat $D/now.out)
+	set -- "$1" "$2" $3
 	# The kernel names the step after the clock registers, so it calls the copy "1794".
 	# The power chip itself knows which slot is in use.
-	case "$now" in "step 2002 RAM ${3%% *} "*) real=1;; *) real=0;; esac
+	b=$5; [ $b = 933 ] && b=932
+	case "$now" in "step 2002 RAM $3 crossbar $b"*) real=1;; *) real=0;; esac
 	while IFS= read -r l; do
 		case "$l" in *"did not stay"*) ;; *) say "$l";; esac
 	done < $D/s8ram.out
 	say "  power chip: $now"
-	rm -f $D/s8ram.out $D/now.out
 	[ $rc = 3 ] && rc=0
 	if [ $rc = 0 ] && [ $real = 0 ]; then
-		say "The RAM never got to the slot, so this says nothing. No restart needed."
+		say "The clocks never got there, so this says nothing. No restart needed."
+		finish 3
+	fi
+	if [ $rc != 0 ] && [ $rc != 2 ]; then
+		say "s8ram ended early ($rc), so this says nothing. No restart needed."
 		finish 3
 	fi
 	if [ $rc != 0 ]; then
+		say "BAD $1"
 		say "Stopped at $1 ($rc). Restart the phone now, then start this script once more."
 		finish $rc
 	fi
 	say "OK $1"
 	return 0
 }
-
-say ""
-say "=== $(date), $(uname -r), battery $(cat $R/sys/class/power_supply/battery/capacity) %"
-try copy $SEC "1794 1794 933 0" "the 2002 slot as an exact copy of 1794" || { say "Even the exact copy fails, so it is the slot itself. That's all for this script."; finish 0; }
-T=2002
-try timing $SEC "1794 2002 933 0" "1794 MHz with the longer timings of 2002" || T=1794
-best=1794
-for c in 1820 1846 1872 1898 1924 1950 1976 2002; do
-	try $c-t$T $SEC "$c $T 933 0" "$c MHz, timings $T" || break
-	best=$c
-done
-say "Highest clock so far: $best MHz, timings $T"
-bar=933
-[ $best != 1794 ] && try $best-bar $SEC "$best $T 1066 0" "$best MHz with the crossbar at 1066" && bar=1066
-if try $best-$bar-long $LONG "$best $T $bar 0" "$best MHz, crossbar $bar, $LONG seconds" && ! grep -q "^OK speed-$best-$bar$" $LOG; then
+# speed <key> "<slot>" <text>
+speed() {
+	ok $1 && return
+	if failed $1; then
+		say "  FAILED: $1 (freeze or restart)"
+		return
+	fi
 	sleep 0.3
-	echo "$best $T $bar 0" > $P/slot
-	say "Speed, the steps take turns. \"2002\" is the slot, here $best MHz with the crossbar at $bar."
+	echo "$2" > $P/slot || finish
+	echo "BOOT $1 $BOOT" >> $LOG
+	say "TRY $1: speed against stock, the steps take turns. \"2002\" stands for $3."
 	$D/s8ram compare 4 1794 2002 > $D/s8ram.out; rc=$?
 	while IFS= read -r l; do say "$l"; done < $D/s8ram.out
-	rm -f $D/s8ram.out
-	[ $rc = 0 ] && say "OK speed-$best-$bar"
+	[ $rc = 0 ] && say "OK $1"
+}
+
+say ""
+say "=== $(date), $(uname -r), battery $(cat $R/sys/class/power_supply/battery/capacity) %, running for $(cut -d. -f1 $R/proc/uptime) seconds"
+try copy $SEC "1794 1794 933 0" "the 2002 slot as an exact copy of 1794" || { say "Even the exact copy fails, so it is the slot itself. That's all for this script."; finish 0; }
+
+# the crossbar alone, RAM at its stock 1794
+bar=933
+for b in 936 962 988 1014 1040 1066 1092 1118 1144 1170; do
+	try bar-$b $SEC "1794 1794 $b 0" "crossbar $b, RAM 1794" || break
+	bar=$b
+done
+say "Highest crossbar so far: $bar MHz"
+while [ $bar -gt 936 ]; do
+	try bar-$bar-long $LONG "1794 1794 $bar 0" "crossbar $bar, RAM 1794, $LONG seconds" && break
+	bar=$((bar - 26))
+done
+[ $bar -gt 936 ] && speed speed-bar-$bar "1794 1794 $bar 0" "RAM 1794, crossbar $bar"
+
+# the RAM alone, crossbar at its stock 933
+T=2002
+try timing $SEC "1794 2002 933 0" "1794 MHz with the longer timings of 2002" || T=1794
+ram=1794
+for c in 1820 1846 1872 1898 1924 1950 1976 2002; do
+	try $c-t$T $SEC "$c $T 933 0" "$c MHz, timings $T" || break
+	ram=$c
+done
+say "Highest RAM so far: $ram MHz, timings $T"
+while [ $ram -gt 1794 ]; do
+	try $ram-933-long $LONG "$ram $T 933 0" "RAM $ram, crossbar 933, $LONG seconds" && break
+	ram=$((ram - 26))
+done
+[ $ram -gt 1794 ] && speed speed-$ram-933 "$ram $T 933 0" "RAM $ram, crossbar 933"
+
+# both
+if [ $ram -gt 1794 ] && [ $bar -gt 936 ]; then
+	try $ram-$bar-long $LONG "$ram $T $bar 0" "RAM $ram, crossbar $bar, $LONG seconds" &&
+		speed speed-$ram-$bar "$ram $T $bar 0" "RAM $ram, crossbar $bar"
 fi
+say "Holds: RAM $ram alone, crossbar $bar alone."
 say "Done."
 finish 0
