@@ -21,6 +21,8 @@ Every A2N feature stays.
 
 `HOW-TO-BUILD` is the original guide. GCC 7.5.0 for aarch64 is used here as well. With a newer host compiler, add `HOSTCFLAGS="-O2 -fomit-frame-pointer -fcommon -w"` to `make`.
 
+The build needs the `lz4` program. Without it, the build does not complain, but the kernel restarts at the splash screen ("compression method gzip not configured"). `insomniac/zip/make_zip.sh` checks this. `insomniac/tools/qemu_boot.py` starts a build in QEMU before it goes on a phone.
+
 ## Licence
 
 The kernel is under the GPL version 2, see `COPYING`. The A2N Kernel Control app and the A2N installer package are not part of this repository. They belong to ace2nutzer.
