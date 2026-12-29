@@ -489,6 +489,33 @@ static ssize_t store_volt_table(struct device *dev, struct device_attribute *att
 
 static DEVICE_ATTR(volt_table, 0644, show_volt_table, store_volt_table);
 
+/*
+ * min_freq and max_freq of the RAM for kernel manager apps. Only steps of the table
+ * are accepted. The limits are requests of their own, so the 1794 MHz for a restart,
+ * a lower limit from the system and the sleep speed still win over them.
+ */
+static int exynos_devfreq_set_user_limit(struct device *dev, unsigned long freq, bool max)
+{
+	struct exynos_devfreq_data *data = dev_get_drvdata(dev);
+
+	if (exynos_devfreq_get_opp_idx(data->opp_list, data->max_state, freq) < 0 ||
+	    freq < data->min_freq || freq > data->max_freq)
+		return -EINVAL;
+
+	mutex_lock(&data->devfreq->lock);
+	if (max)
+		data->devfreq->max_freq = freq;
+	else
+		data->devfreq->user_min_freq = freq;
+	mutex_unlock(&data->devfreq->lock);
+
+	pm_qos_update_request(max ? &data->user_pm_qos_max : &data->user_pm_qos_min, freq);
+
+	dev_info(data->dev, "%s_freq set to %lu Khz\n", max ? "max" : "min", freq);
+
+	return 0;
+}
+
 /* get frequency and delay time data from string */
 static unsigned int *get_tokenized_data(const char *buf, int *num_tokens)
 {
@@ -2098,6 +2125,9 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		goto err_init_table;
 	}
 
+	if (!data->boot_max_freq)
+		data->boot_max_freq = data->max_freq;
+
 	devfreq_data[data->devfreq_type] = data;
 	platform_set_drvdata(pdev, data);
 
@@ -2150,11 +2180,14 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 		goto err_get_dm_type;
 	}
 
-	ret = exynos_dm_data_init(data->dm_type, data->min_freq, data->max_freq, data->old_freq);
+	ret = exynos_dm_data_init(data->dm_type, data->min_freq, data->boot_max_freq, data->old_freq);
 	if (ret) {
 		dev_err(data->dev, "failed DVFS Manager data init\n");
 		goto err_dm_data_init;
 	}
+
+	if (data->boot_max_freq < data->max_freq)
+		exynos_dm_set_stock_max(data->dm_type, data->boot_max_freq);
 
 	for (nr_constraint = 0; nr_constraint < MAX_NR_CONSTRAINT; nr_constraint++) {
 		if(data->constraint[nr_constraint]) {
@@ -2171,6 +2204,13 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	/* This flag guarantees initial frequency during boot time */
 	data->devfreq_disabled = true;
 
+	/* before the governor starts, so that no request gets past the stock maximum */
+	if (data->devfreq_type == DEVFREQ_MIF) {
+		pm_qos_add_request(&data->user_pm_qos_min, (int)data->pm_qos_class, data->min_freq);
+		pm_qos_add_request(&data->user_pm_qos_max, (int)data->pm_qos_class_max,
+				   data->boot_max_freq);
+	}
+
 	data->devfreq = devfreq_add_device(data->dev, &data->devfreq_profile,
 					   data->governor_name, data->governor_data);
 	if (IS_ERR(data->devfreq)) {
@@ -2180,7 +2220,9 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	}
 
 	data->devfreq->min_freq = data->min_freq;
-	data->devfreq->max_freq = data->max_freq;
+	data->devfreq->max_freq = data->boot_max_freq;
+	if (data->devfreq_type == DEVFREQ_MIF)
+		data->devfreq_profile.set_user_limit = exynos_devfreq_set_user_limit;
 
 	pm_qos_add_request(&data->sys_pm_qos_min, (int)data->pm_qos_class, data->min_freq);
 #ifdef CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG
@@ -2323,6 +2365,10 @@ err_devfreq_init:
 	pm_qos_remove_request(&data->sys_pm_qos_min);
 	devfreq_remove_device(data->devfreq);
 err_devfreq:
+	if (data->devfreq_type == DEVFREQ_MIF) {
+		pm_qos_remove_request(&data->user_pm_qos_max);
+		pm_qos_remove_request(&data->user_pm_qos_min);
+	}
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
 	for (; nr_constraint >= 0; nr_constraint--) {
 		if (data->constraint[nr_constraint])
@@ -2405,6 +2451,10 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 #endif
 	pm_qos_remove_request(&data->sys_pm_qos_min);
 	devfreq_remove_device(data->devfreq);
+	if (data->devfreq_type == DEVFREQ_MIF) {
+		pm_qos_remove_request(&data->user_pm_qos_max);
+		pm_qos_remove_request(&data->user_pm_qos_min);
+	}
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
 	for (nr_constraint = 0; nr_constraint < MAX_NR_CONSTRAINT; nr_constraint++) {
 		if (data->constraint[nr_constraint])

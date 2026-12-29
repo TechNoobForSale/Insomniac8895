@@ -1049,16 +1049,49 @@ static DEVICE_ATTR_RW(polling_interval);
 static ssize_t min_freq_show(struct device *dev, struct device_attribute *attr,
 			     char *buf)
 {
-	return sprintf(buf, "%lu\n", to_devfreq(dev)->min_freq);
+	struct devfreq *df = to_devfreq(dev);
+
+	return sprintf(buf, "%lu\n", max(df->min_freq, df->user_min_freq));
 }
-static DEVICE_ATTR_RO(min_freq);
+
+static ssize_t user_limit_store(struct device *dev, const char *buf,
+				size_t count, bool max)
+{
+	struct devfreq *df = to_devfreq(dev);
+	unsigned long freq;
+	int ret;
+
+	if (!df->profile->set_user_limit)
+		return -EPERM;
+
+	ret = kstrtoul(buf, 0, &freq);
+	if (ret)
+		return ret;
+
+	ret = df->profile->set_user_limit(df->dev.parent, freq, max);
+
+	return ret ? ret : count;
+}
+
+static ssize_t min_freq_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	return user_limit_store(dev, buf, count, false);
+}
+static DEVICE_ATTR_RW(min_freq);
 
 static ssize_t max_freq_show(struct device *dev, struct device_attribute *attr,
 			     char *buf)
 {
 	return sprintf(buf, "%lu\n", to_devfreq(dev)->max_freq);
 }
-static DEVICE_ATTR_RO(max_freq);
+
+static ssize_t max_freq_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	return user_limit_store(dev, buf, count, true);
+}
+static DEVICE_ATTR_RW(max_freq);
 
 static ssize_t available_frequencies_show(struct device *d,
 					  struct device_attribute *attr,

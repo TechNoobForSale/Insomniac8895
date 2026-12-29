@@ -405,6 +405,21 @@ out:
 }
 
 /*
+ * The tables of the CPU, the GPU and the drivers ask for the stock top step when
+ * they want the fastest RAM. With a higher maximum these requests mean that one:
+ * dm_data_updater() lifts every request for the stock top step or more to it.
+ */
+void exynos_dm_set_stock_max(enum exynos_dm_type dm_type, u32 freq)
+{
+	if (exynos_dm_index_validate(dm_type))
+		return;
+
+	mutex_lock(&exynos_dm->lock);
+	exynos_dm->dm_data[dm_type].stock_max_freq = freq;
+	mutex_unlock(&exynos_dm->lock);
+}
+
+/*
  * 	Initialize sequence Step.2
  */
 int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
@@ -854,6 +869,10 @@ static int dm_data_updater(enum exynos_dm_type dm_type)
 	}
 
 	min_freq = max(min_freq, dm->gov_min_freq); //MIN freq should be checked with gov_min_freq
+
+	if (dm->stock_max_freq && min_freq >= dm->stock_max_freq && min_freq < max_freq)
+		min_freq = max_freq;
+
 	update_min_max_freq(dm, min_freq, max_freq);
 
 	return 0;

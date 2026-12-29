@@ -92,6 +92,8 @@ struct devfreq_dev_profile {
 			      struct devfreq_dev_status *stat);
 	int (*get_cur_freq)(struct device *dev, unsigned long *freq);
 	void (*exit)(struct device *dev);
+	/* the user's min_freq/max_freq, NULL = these two files are read-only */
+	int (*set_user_limit)(struct device *dev, unsigned long freq, bool max);
 
 	unsigned int *freq_table;
 	unsigned int max_state;
@@ -174,6 +176,7 @@ struct devfreq {
 
 	unsigned long min_freq;
 	unsigned long max_freq;
+	unsigned long user_min_freq;	/* what the user wrote to min_freq */
 	unsigned long str_freq;
 	bool stop_polling;
 

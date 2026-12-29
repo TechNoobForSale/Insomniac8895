@@ -181,6 +181,7 @@ struct exynos_devfreq_data {
 	u32					new_freq;
 	u32					min_freq;
 	u32					max_freq;
+	u32					boot_max_freq;	/* top step until the user picks a higher one */
 	u32					reboot_freq;
 	u32					boot_freq;
 
@@ -207,6 +208,8 @@ struct exynos_devfreq_data {
 	struct pm_qos_request			default_pm_qos_min;
 	struct pm_qos_request			default_pm_qos_max;
 	struct pm_qos_request			boot_pm_qos;
+	struct pm_qos_request			user_pm_qos_min;
+	struct pm_qos_request			user_pm_qos_max;
 	u32					boot_qos_timeout;
 
 	struct devfreq_notifier_block		*um_nb;

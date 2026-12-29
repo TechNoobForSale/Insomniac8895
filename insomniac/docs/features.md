@@ -11,8 +11,9 @@ The base is A2N R66 by ace2nutzer (commit `59a04194`), which itself is Samsung's
 | The 546 MHz GPU step is back. It was Samsung's top step. 572 MHz uses the voltage of 546 MHz, so 546 only saves power if you give it a lower voltage of its own | 0.1 |
 | Voltage tables, GPU clock range and CPU limits under the paths that ThunderTweaks and hKtweaks know | 0.1 |
 | 24 buttons for the settings those apps have no page for: [../controls](../controls) | 0.1 |
+| RAM up to 2093 MHz: `max_freq` of the RAM can be changed | 0.2 |
 
-Planned: RAM above 1794 MHz, the crossbar between CPU, GPU and RAM, and INT. The phone will always start at the stock clocks.
+Planned: a faster crossbar between CPU, GPU and RAM. The phone always starts at the stock clocks.
 
 ## CPU
 
@@ -37,7 +38,11 @@ Planned: RAM above 1794 MHz, the crossbar between CPU, GPU and RAM, and INT. The
 
 ## RAM and buses
 
-- RAM voltages from 208 to 1794 MHz can be changed. The rows for 2002 and 2093 MHz have a voltage, but the kernel stops at 1794.
+- The RAM starts at Samsung's maximum of 1794 MHz. 2002 MHz (800 mV) and 2093 MHz (850 mV) can be chosen as the maximum. Clocks and timings of these two steps are Samsung's own, from the tables in the phone.
+- With a higher maximum, every request for 1794 MHz or more gets the maximum. The slower steps stay as they are, so the phone still saves power when it has little to do.
+- The crossbar between CPU, GPU and RAM follows the RAM: 932 MHz at 1794, 1066 MHz at 2002 and 2093. The power chip does this by itself. INT goes to 667 MHz at these two steps.
+- Before a restart and in deep sleep the RAM leaves the two steps, whatever the maximum is.
+- Voltages of all steps from 208 to 2093 MHz can be changed.
 - INT, camera and display buses have a voltage for each step as well.
 - With the screen off the buses go to their lowest useful clocks.
 

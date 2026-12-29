@@ -1,0 +1,40 @@
+#!/bin/busybox sh
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys
+[ -e /dev/kmsg ] || mknod /dev/kmsg c 1 11
+exec > /dev/kmsg 2>&1
+insmod /fakemif.ko ect_address=0x@ect_address@ reboot_list=0x@reboot_notifier_list@ driver=0x@exynos_devfreq_driver@; echo "T: fake $?"
+M=/sys/class/devfreq/17000010.devfreq_mif; I=/sys/class/devfreq/17000020.devfreq_int
+n=$(cat /sys/class/misc/bus_throughput/dev); mknod /dev/bt c ${n%:*} ${n#*:}
+n=$(cat /sys/class/misc/bus_throughput_max/dev); mknod /dev/btm c ${n%:*} ${n#*:}
+show() { sleep 0.2; echo "T: == $1: min $(cat $M/min_freq) max $(cat $M/max_freq) now $(cat $M/cur_freq) INT $(cat $I/cur_freq)"; }
+wr() { echo $2 > $M/$1; echo "T: write $1 $2 -> $?"; }
+hold() { printf "%08x" $1 >&5; }
+echo "T: steps: $(cat $M/available_frequencies)"; ls -l $M/max_freq $M/min_freq $I/max_freq | while read l; do echo "T: $l"; done
+exec 5> /dev/bt
+show "start (30 s of 1794 for the boot)"
+hold 2093000; show "a driver asks for 2093"
+wr max_freq 2002000; show "max 2002"
+wr max_freq 2093000; show "max 2093"
+wr max_freq 1794000; show "max 1794"
+wr max_freq 2093000
+sleep 31; hold 0; show "nobody asks"
+hold 1352000; show "ask 1352"
+hold 1540000; show "ask 1540"
+hold 1794000; show "ask 1794"
+hold 421000; show "ask 421"
+wr max_freq 1900000; wr max_freq abc; wr max_freq 5000000000; show "nonsense"
+wr min_freq 1540000; show "min 1540"
+wr min_freq 2002000; show "min 2002"
+wr min_freq 208000; show "min 208"
+hold 1794000; wr max_freq 1352000; show "max 1352, ask 1794"
+wr max_freq 2093000; show "max 2093 again"
+exec 6> /dev/btm; printf "%08x" 1540000 >&6; show "the system limits to 1540"
+exec 6>&-; show "limit gone"
+echo 533000 > $I/max_freq; echo "T: INT max_freq write -> $?"
+for i in $(seq 1 300); do case $((i % 3)) in 0) f=1794000;; 1) f=2002000;; 2) f=2093000;; esac; echo $f > $M/max_freq; hold $(( (i % 7) * 300000 )); done
+hold 0; wr max_freq 2093000; hold 1794000; show "after 300 fast changes"
+echo 1 > /sys/module/fakemif/parameters/action; show "restart"
+cat $M/time_in_state | while read l; do echo "T: time $l"; done
+echo "T: END"; sleep 100

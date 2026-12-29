@@ -13,6 +13,7 @@ Both apps come from Kernel Adiutor and only know fixed paths. This fork adds tho
 | `/sys/devices/system/cpu/cpufreq/mp-cpufreq/cluster0_volt_table`, `cluster1_volt_table` | voltages of the little and the big cores. Read: one `<kHz> <uV>` per line. Write: one such line, 450000 to 1400000 uV |
 | `volt_table` in `/sys/class/devfreq/17000010.devfreq_mif/` (RAM), `17000020.devfreq_int`, `17000030.devfreq_intcam`, `17000040.devfreq_disp`, `17000050.devfreq_cam` | the same for the RAM and the buses, 450000 to 950000 uV |
 | `volt_table`, `max_clock`, `min_clock` in `/sys/devices/platform/13900000.mali/` | GPU voltages, 450000 to 1000000 uV, and the clock range |
+| `max_freq`, `min_freq` in `/sys/class/devfreq/17000010.devfreq_mif/` | highest and lowest RAM step, 208000 to 2093000. 1794000 after every start. A maximum of 2002000 or 2093000 also replaces 1794000 wherever the CPU, the GPU or a driver asks for it |
 | `scaling_max_freq`, `scaling_min_freq` of each core | writable again, but only for root. Android itself still can't change them, like in A2N |
 
 - ThunderTweaks copies the voltages it finds at its first start on a kernel and calls them "stock". Open it once before you undervolt.

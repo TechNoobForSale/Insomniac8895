@@ -97,6 +97,7 @@ struct exynos_dm_data {
 	u32				target_freq;
 
 	u32				gov_min_freq;
+	u32				stock_max_freq;		/* 0, or the step that stands for "the top" */
 
 	u32				policy_min_freq;
 	u32				policy_max_freq;
@@ -121,6 +122,7 @@ struct exynos_dm_device {
 #if defined(CONFIG_EXYNOS_DVFS_MANAGER)
 int exynos_dm_data_init(enum exynos_dm_type dm_type,
 			u32 min_freq, u32 max_freq, u32 cur_freq);
+void exynos_dm_set_stock_max(enum exynos_dm_type dm_type, u32 freq);
 int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
 				struct exynos_dm_constraint *constraint);
 int unregister_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
@@ -136,6 +138,10 @@ int exynos_dm_data_init(enum exynos_dm_type dm_type,
 			u32 min_freq, u32 max_freq, u32 cur_freq)
 {
 	return 0;
+}
+static inline
+void exynos_dm_set_stock_max(enum exynos_dm_type dm_type, u32 freq)
+{
 }
 static inline
 int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,

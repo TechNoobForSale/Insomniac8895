@@ -291,8 +291,16 @@ static int exynos8895_devfreq_mif_init_freq_table(struct exynos_devfreq_data *da
 	dev_info(data->dev, "max_freq: %u Khz, get_max_freq: %u Khz\n",
 			data->max_freq, max_freq);
 
+	/*
+	 * The first step with a voltage of its own is the stock maximum. The steps
+	 * above it have their clocks and timings in the power firmware's tables and
+	 * a voltage from fvmap.c. They are announced to the firmware and stay
+	 * selectable, but the RAM starts with the stock maximum.
+	 */
 	if (max_freq < data->max_freq)
-		data->max_freq = max_freq;
+		data->boot_max_freq = max_freq;
+	if (data->max_state && data->opp_list[0].freq < data->max_freq)
+		data->max_freq = data->opp_list[0].freq;
 
 	/* min ferquency must be equal or under max frequency */
 	if (data->min_freq > data->max_freq)
@@ -319,11 +327,16 @@ static int exynos8895_devfreq_mif_init_freq_table(struct exynos_devfreq_data *da
 			dev_pm_opp_disable(data->dev, data->opp_list[i].freq);
 	}
 
-	if (data->max_freq < data->boot_freq)
-		data->boot_freq = data->max_freq;
+	max_freq = min(max_freq, data->max_freq);
 
-	if (data->max_freq < data->devfreq_profile.initial_freq)
-		data->devfreq_profile.initial_freq = data->max_freq;
+	if (max_freq < data->boot_freq)
+		data->boot_freq = max_freq;
+
+	if (max_freq < data->reboot_freq)
+		data->reboot_freq = max_freq;
+
+	if (max_freq < data->devfreq_profile.initial_freq)
+		data->devfreq_profile.initial_freq = max_freq;
 
 	ret = exynos8895_mif_constraint_parse(data, data->min_freq, data->max_freq);
 	if (ret) {
@@ -332,8 +345,8 @@ static int exynos8895_devfreq_mif_init_freq_table(struct exynos_devfreq_data *da
 	}
 
 	cur_freq = cal_dfs_get_rate(data->dfs_id);
-	dev_info(data->dev, "cur_freq: %u Khz - boot_freq: %u Khz - min_freq: %u Khz - max_freq: %u Khz\n",
-			cur_freq, data->boot_freq, data->min_freq, data->max_freq);
+	dev_info(data->dev, "cur_freq: %u Khz - boot_freq: %u Khz - min_freq: %u Khz - max_freq: %u Khz (selectable up to %u Khz)\n",
+			cur_freq, data->boot_freq, data->min_freq, max_freq, data->max_freq);
 
 	return 0;
 }

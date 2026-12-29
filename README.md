@@ -2,7 +2,7 @@
 
 Insomniac kernel for the Samsung Galaxy S8 with the Exynos 8895, on Android 9.
 
-**Work in progress. Nothing in this repository has run on a phone yet.**
+**Work in progress.** 0.1.1 runs on a phone (SM-G950F, Alexis ROM 9.3). 0.2 with the faster RAM is being tested.
 
 It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_dreamlte_Kernel), release R66, with its whole history. Almost everything good in here is ace2nutzer's work. Please support the original.
 
@@ -10,10 +10,12 @@ It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_
 
 | Change | State |
 |---|---|
-| All settings are open to root, without an app that has to unlock them (`security/a2n.c`) | compiles |
-| RAM faster than 1794 MHz | planned |
-| Faster crossbar (the path from the CPU and the GPU to the RAM) and INT bus | planned |
-| Our own control app, without a server | planned |
+| All settings are open to root, without an app that has to unlock them (`security/a2n.c`) | works, 0.1.1 |
+| USB file transfer (MTP) works again | works, 0.1.1 |
+| Samsung's 546 MHz GPU step is back | works, 0.1.1 |
+| Everything can be set from ThunderTweaks or hKtweaks | works, 0.1.1 |
+| RAM at 2002 or 2093 MHz instead of 1794, selectable, never by itself | 0.2, being tested |
+| Faster crossbar (the path from the CPU and the GPU to the RAM) | 932 to 1066 MHz comes with the faster RAM, more is planned |
 
 Every A2N feature stays.
 
