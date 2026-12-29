@@ -5,7 +5,7 @@
  *
  * The RAM steps 2093 and 2002 exist in the tables, but Samsung switched them
  * off, so the bootloader never trained them: their data line corrections are
- * empty and their PHY word names a speed the PHY was not trained at. They also
+ * empty, and their PHY word names a speed the PHY was not trained at. They also
  * move the crossbar to another clock source, 933 to 1066 MHz, and with that the
  * phone froze at the switch. So the slot of 2002 gets a copy of the trained 1794
  * step, and from there the RAM's and the crossbar's clock go up one at a time.
@@ -18,6 +18,8 @@
 #define WAIT(row)	(0x9ac8 + 4 * (row))	/* clocks per microsecond for the switch */
 #define TIMING(row)	(0x9c20 + 0x70 * (row))	/* controller */
 #define TIMING_WORDS	28
+#define TRAIN_SWITCH(row)	(TIMING(row) + 4 * 20)
+#define TRAIN_TIMER(row)	(TIMING(row) + 4 * 26)
 #define PHY(row)	(0xa600 + 0x20 * (row))	/* bits 20-31: MHz, 16-19: read latency */
 #define MODE(row)	(0xa7c0 + 0x20 * (row))	/* the RAM's own mode registers */
 #define MODE_WORDS	8
@@ -28,7 +30,7 @@
 #define SLOT	1		/* 2002 */
 #define GOOD	2		/* 1794, the fastest one that was trained */
 
-static u32 old_pll, old_bar, old_source, old_wait, old_phy, old_timing[2][TIMING_WORDS], old_mode[2][MODE_WORDS];
+static u32 old_pll, old_bar, old_source, old_wait, old_phy, old_phy2, old_timing[2][TIMING_WORDS], old_mode[2][MODE_WORDS];
 static u32 old_rcorr[4], old_wcorr[4];
 
 /* 0 if this is the untouched table of an Exynos 8895 */
@@ -44,6 +46,9 @@ static int core_check(void)
 			return 2 + i;
 	if (rd(PLL_BAR(0)) != 0x011f0400 || rd(PLL_BAR(1)) != 0x011f0400)
 		return 6;
+	/* what "train" and "gate" change */
+	if (rd(TRAIN_SWITCH(SLOT)) != 0x300 || rd(TRAIN_TIMER(SLOT)) != 0xc0000300 || rd(PHY(SLOT) + 8) != 0x40004070)
+		return 7;
 	for (ch = 0; ch < 4; ch++)
 		if (rd(READ_CORR(ch, SLOT)) >> 16 || rd(WRITE_CORR(ch, SLOT)) >> 16)
 			return 5;
@@ -58,6 +63,7 @@ static void core_save(void)
 	old_source = rd(SOURCE(SLOT));
 	old_wait = rd(WAIT(SLOT));
 	old_phy = rd(PHY(SLOT));
+	old_phy2 = rd(PHY(SLOT) + 8);
 	for (r = 0; r < 2; r++) {
 		for (i = 0; i < TIMING_WORDS; i++)
 			old_timing[r][i] = rd(TIMING(r) + 4 * i);
@@ -78,6 +84,7 @@ static void core_restore(void)
 	wr(PLL_BAR(1), old_bar);
 	wr(WAIT(SLOT), old_wait);
 	wr(PHY(SLOT), old_phy);
+	wr(PHY(SLOT) + 8, old_phy2);
 	for (i = 0; i < TIMING_WORDS; i++)
 		wr(TIMING(SLOT) + 4 * i, old_timing[SLOT][i]);
 	for (i = 0; i < MODE_WORDS; i++)
@@ -93,13 +100,22 @@ static void core_restore(void)
  * bar		crossbar: 933 = as at 1794, 936 to 1170 in steps of 13 = the same source with a
  *		faster clock (26 MHz * M / 8), 0 = Samsung's other source for this slot, 1066
  * corr		added to the write corrections of 1794
+ * train	when the controller lets the PHY find the read data again: 2 = at the switch
+ *		and every 10 ms, like Samsung from 1352 up, 1 = only at the switch, like at 1014,
+ *		0 = never, like at 845
+ * gate		moves the opening for read data by whole clocks, 0 to 7 later, 8 + n = n earlier
+ *		(names from the Exynos 8890's source, not proven here)
+ *
+ * The MHz number in the PHY word always stays 1794, the speed it was trained at. With
+ * 2002 there the phone froze at once, the same as on two other Exynos.
  */
-static int core_set(int clock, int timing, int bar, int corr)
+static int core_set(int clock, int timing, int bar, int corr, int train, int gate)
 {
 	int from = timing == 1794 ? GOOD : timing == 2002 ? 1 : timing == 2093 ? 0 : -1, i;
 	u32 v;
 
-	if (clock < 1794 || clock > 2093 || clock % 13 || from < 0 || (bar && bar != 933 && (bar < 936 || bar > 1170 || bar % 13)) || corr < -12 || corr > 12)
+	if (clock < 1794 || clock > 2093 || clock % 13 || from < 0 || (bar && bar != 933 && (bar < 936 || bar > 1170 || bar % 13)) || corr < -12 || corr > 12 ||
+	    train < 0 || train > 2 || gate < 0 || gate > 15)
 		return -1;
 	wr(PLL(SLOT), clock * 3 / 13 << 16 | 3 << 8);
 	wr(PLL_BAR(1), bar > 933 ? bar * 4 / 13 << 16 | 4 << 8 : old_bar);
@@ -107,13 +123,18 @@ static int core_set(int clock, int timing, int bar, int corr)
 	wr(WAIT(SLOT), (bar && bar < 1000 ? bar : 1000) | (clock / 2 > 1000 ? 1000 : clock / 2) << 16);
 	for (i = 0; i < TIMING_WORDS; i++)
 		wr(TIMING(SLOT) + 4 * i, from == GOOD ? rd(TIMING(GOOD) + 4 * i) : old_timing[from][i]);
+	if (train < 2)
+		wr(TRAIN_TIMER(SLOT), 0x40000000);
+	if (train < 1)
+		wr(TRAIN_SWITCH(SLOT), 0);
 	for (i = 0; i < MODE_WORDS; i++)
 		wr(MODE(SLOT) + 4 * i, from == GOOD ? rd(MODE(GOOD) + 4 * i) : old_mode[from][i]);
-	/* the trained MHz stays, the read latency belongs to the timings */
+	/* the read latency belongs to the timings */
 	v = rd(PHY(GOOD));
 	if (from != GOOD)
 		v = (v & ~0xf0000) | (old_phy & 0xf0000);
 	wr(PHY(SLOT), v);
+	wr(PHY(SLOT) + 8, (old_phy2 & ~0xf00) | gate << 8);
 	for (i = 0; i < 4; i++) {
 		u32 r = rd(READ_CORR(i, GOOD)), w = rd(WRITE_CORR(i, GOOD));
 		int a = (signed char)(w >> 16) + corr, b = (signed char)(w >> 24) + corr;

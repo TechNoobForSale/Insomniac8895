@@ -4,7 +4,7 @@
 # each of them alone and both together for a minute, and their speed against stock.
 # Needs root, s8ram and s8step.ko in the same folder.
 #	sh s8_step.sh		start, or go on after a freeze
-#	sh s8_step.sh 2093	only the RAM at 2093, with one kind of help after the other
+#	sh s8_step.sh 2093	only the RAM at 2093: what stops it, and what helps
 #	sh s8_step.sh stop	stop it, also when the connection was cut
 #	sh s8_step.sh new	forget earlier results
 # Every step is written to s8step.txt before it is tried. If the phone restarted in the
@@ -33,7 +33,7 @@ if [ -n "$other" ] && grep -q s8_step $R/proc/$other/cmdline 2>/dev/null; then
 	exit 1
 fi
 [ "$1" = stop ] && { echo "It is not running."; exit 0; }
-[ "$1" = new ] && rm -f $LOG
+[ "$1" = new ] && rm -f $LOG $D/s8look.txt
 touch $LOG
 echo $$ > $D/s8step.pid
 # the file first: it counts, also when nobody is connected any more
@@ -53,7 +53,7 @@ finish() {
 	echo s8step > $R/sys/power/wake_unlock
 	sleep 0.3
 	rmmod s8step
-	rm -f $D/s8step.pid $D/now.out $D/s8ram.out
+	rm -f $D/s8step.pid $D/now.out $D/s8ram.out $D/look.out
 	echo "RAM, crossbar and heat limits are back at what they were. The voltages go back with the next restart." 2>/dev/null
 	exit ${1:-1}
 }
@@ -99,6 +99,10 @@ try() {
 	echo "BOOT $1 $BOOT" >> $LOG
 	say "TRY $1: $4"
 	( sleep 2; now; s=2
+	  if [ -n "$LOOK" ]; then
+		for i in 1 2 3; do echo "### $1, look $i"; cat $R/proc/s8look; done >> $LOOK
+		sync
+	  fi
 	  while [ $((s + 10)) -lt $2 ]; do sleep 10; s=$((s + 10)); say "  $s seconds"; done ) &
 	busy=$!
 	$D/s8ram check 2002 $2 > $D/s8ram.out 2>/dev/null; rc=$?
@@ -151,25 +155,61 @@ speed() {
 say ""
 say "=== $(date), $(uname -r), battery $(cat $R/sys/class/power_supply/battery/capacity) %, running for $(cut -d. -f1 $R/proc/uptime) seconds"
 
-# 2093 froze at 900 mV with everything as at 2080, which passed. 950 mV is the limit of
-# the RAM's supply in the phone's device tree. The corrections of the data lines were
-# only measured up to 1794, they fall with the clock.
+# 2093 froze at 900 and at 950 mV, 2080 passed without one wrong bit, and the clock
+# generator is far from its end (rated to 4500 MHz, runs at 4186 for 2093 and at 4368
+# for Samsung's own 546). From 1352 up the controller makes the PHY look for the read
+# data again at every switch and then every 10 ms, and the phone was gone within that
+# time. So: 2093 with that search only at the switch, then without it. Each first at
+# 2002, to see if the RAM runs without it at all. Before that a look at the PHY's
+# registers at four clocks, that shows what drifts towards an edge.
 if [ "$1" = 2093 ]; then
-	sleep 0.3
-	volts 950 $BAR_MV
-	for w in 0 -3 -6; do
-		k=2093-950mV-write$w
-		try $k $SEC "2093 2093 933 $w" "2093 MHz at 950 mV, write correction $w" || continue
-		try $k-long $LONG "2093 2093 933 $w" "2093 MHz at 950 mV, write correction $w, $LONG seconds" || continue
-		say "2093 HOLDS: 950 mV, write correction $w"
-		speed $k-bandwidth "2093 2093 933 $w" "RAM 2093, crossbar 933"
-		try $k-1040-long $LONG "2093 2093 1040 $w" "2093 MHz with the crossbar at 1040, $LONG seconds" &&
-			speed $k-1040-bandwidth "2093 2093 1040 $w" "RAM 2093, crossbar 1040"
-		say "Done."
-		finish 0
+	SHOW=$D/s8look.txt
+	# once <key> <text>: 0 = go ahead with it now, 1 = done, 2 = the phone restarted in it
+	once() {
+		ok $1 && return 1
+		if failed $1; then say "  FAILED: $1 (freeze or restart)"; return 2; fi
+		echo "BOOT $1 $BOOT" >> $LOG
+		say "TRY $1: $2"
+	}
+	reads() {	# <key> <text> <whole>
+		once $1 "$2"
+		case $? in 1) return 0;; 2) return 1;; esac
+		echo $3 > $P/whole
+		if cat $R/proc/s8look > $D/look.out; then say "OK $1"; else say "BAD $1"; return 1; fi
+	}
+	mode=
+	reads read-1 "reading the RAM's PHY, the registers that the power chip uses" 0 && mode=0
+	[ -n "$mode" ] && reads read-2 "reading all of its registers" 1 && mode=1
+	if [ -n "$mode" ]; then
+		echo $mode > $P/whole
+		LOOK=$SHOW
+		for c in 1794 1898 2002 2080; do
+			t=2093; [ $c = 1794 ] && t=1794
+			try look-$c $SEC "$c $t 933 0" "$c MHz, a look at the PHY" || break
+		done
+		LOOK=
+	fi
+	won=
+	for n in 1 0; do
+		[ $n = 1 ] && text="search for the read data only at the switch" || text="without the search for the read data"
+		sleep 0.3
+		volts $RAM_MV $BAR_MV
+		try 2002-search$n $SEC "2002 2093 933 0 $n" "2002 MHz, $text" || continue
+		sleep 0.3
+		volts 950 $BAR_MV
+		LOOK=${mode:+$SHOW}
+		try 2093-search$n $SEC "2093 2093 933 0 $n" "2093 MHz at 950 mV, $text"; rc=$?
+		LOOK=
+		[ $rc = 0 ] || continue
+		try 2093-search$n-long $LONG "2093 2093 933 0 $n" "2093 MHz at 950 mV, $LONG seconds" && won=$n && break
 	done
-	say "2093 does not hold with any of these."
-	say "Done."
+	if [ -n "$won" ]; then
+		say "2093 HOLDS at 950 mV with search $won."
+		speed 2093-search$won-bandwidth "2093 2093 933 0 $won" "RAM 2093, crossbar 933"
+		try 2093-search$won-1040-long $LONG "2093 2093 1040 0 $won" "2093 MHz with the crossbar at 1040, $LONG seconds" &&
+			speed 2093-search$won-1040-bandwidth "2093 2093 1040 0 $won" "RAM 2093, crossbar 1040"
+	fi
+	say "Done. Please send s8step.txt and s8look.txt."
 	finish 0
 fi
 
