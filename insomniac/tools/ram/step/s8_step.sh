@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Galaxy S8, Insomniac kernel 0.2: raises the RAM's clock (up to 2002) and the crossbar's
+# Galaxy S8, Insomniac kernel 0.2: raises the RAM's clock (up to 2093) and the crossbar's
 # clock (933 to 1170) apart from each other, starting from the trained 1794 step. Then
 # each of them alone and both together for a minute, and their speed against stock.
 # Needs root, s8ram and s8step.ko in the same folder.
@@ -18,6 +18,7 @@ SEC=${SEC:-4}
 LONG=${LONG:-60}
 RAM_MV=${RAM_MV:-900}
 BAR_MV=${BAR_MV:-850}
+BAR2_MV=${BAR2_MV:-900}
 HEAT=${HEAT:-100}
 CPUT=$R/sys/power/cpu_dvfs_max_temp
 GPUT=$R/sys/kernel/gpu/gpu_dvfs_max_temp
@@ -64,8 +65,11 @@ echo s8step > $R/sys/power/wake_lock
 echo $HEAT > $CPUT
 echo $HEAT > $GPUT
 # enough voltage for all steps, so that it can't be the reason. The lowest one that holds comes later.
-echo "0 2002000 ${RAM_MV}000" > $R/sys/power/update_dvfs_table
-echo "1 667000 ${BAR_MV}000" > $R/sys/power/update_dvfs_table
+volts() {
+	echo "0 2002000 ${1}000" > $R/sys/power/update_dvfs_table
+	echo "1 667000 ${2}000" > $R/sys/power/update_dvfs_table
+}
+volts $RAM_MV $BAR_MV
 for r in $R/sys/class/regulator/*; do
 	case "$(cat $r/name 2>/dev/null)" in vdd_mif) VR=$r/microvolts;; vdd_int) VB=$r/microvolts;; esac
 done
@@ -179,6 +183,42 @@ if [ $ram -gt 1794 ] && [ $bar -gt 936 ]; then
 	try $ram-$bar-long $LONG "$ram $T $bar 0" "RAM $ram, crossbar $bar, $LONG seconds" &&
 		speed speed-$ram-$bar "$ram $T $bar 0" "RAM $ram, crossbar $bar"
 fi
-say "Holds: RAM $ram alone, crossbar $bar alone."
+
+# the RAM above 2002, timings of 2093, crossbar at its stock 933
+top=$ram
+if [ $ram = 2002 ]; then
+	passed=
+	for c in 2002 2028 2054 2080 2093; do
+		try $c-t2093 $SEC "$c 2093 933 0" "$c MHz, timings 2093" || break
+		passed="$c $passed"
+	done
+	for c in $passed; do
+		[ $c = 2002 ] && break
+		try $c-933-long $LONG "$c 2093 933 0" "RAM $c, crossbar 933, $LONG seconds" || continue
+		top=$c
+		speed speed-$c-933 "$c 2093 933 0" "RAM $c, crossbar 933"
+		break
+	done
+fi
+
+# the crossbar steps that failed, with more voltage
+bar2=$bar
+passed=
+sleep 0.3
+volts $RAM_MV $BAR2_MV
+for b in 1066 1092 1118 1144; do
+	ok bar-$b && continue
+	try bar-$b-${BAR2_MV}mV $SEC "1794 1794 $b 0" "crossbar $b at $BAR2_MV mV, RAM 1794" || break
+	passed="$b $passed"
+done
+for b in $passed; do
+	try bar-$b-${BAR2_MV}mV-long $LONG "1794 1794 $b 0" "crossbar $b at $BAR2_MV mV, RAM 1794, $LONG seconds" || continue
+	bar2=$b
+	speed speed-bar-$b "1794 1794 $b 0" "RAM 1794, crossbar $b"
+	break
+done
+more=
+[ $bar2 != $bar ] && more=", $bar2 at $BAR2_MV mV"
+say "Holds: RAM $top at $RAM_MV mV, crossbar $bar at $BAR_MV mV$more."
 say "Done."
 finish 0
