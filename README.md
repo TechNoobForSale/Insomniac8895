@@ -1,0 +1,26 @@
+# Insomniac8895
+
+Insomniac kernel for the Samsung Galaxy S8 with the Exynos 8895, on Android 9.
+
+**Work in progress. Nothing in this repository has run on a phone yet.**
+
+It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_dreamlte_Kernel), release R66, with its whole history. Almost everything good in here is ace2nutzer's work. Please support the original.
+
+## What is different from A2N
+
+| Change | State |
+|---|---|
+| All settings are open to root, without an app that has to unlock them (`security/a2n.c`) | compiles |
+| RAM faster than 1794 MHz | planned |
+| Faster crossbar (the path from the CPU and the GPU to the RAM) and INT bus | planned |
+| Our own control app, without a server | planned |
+
+Every A2N feature stays.
+
+## Building
+
+`HOW-TO-BUILD` is the original guide. GCC 7.5.0 for aarch64 is used here as well. With a newer host compiler, add `HOSTCFLAGS="-O2 -fomit-frame-pointer -fcommon -w"` to `make`.
+
+## Licence
+
+The kernel is under the GPL version 2, see `COPYING`. The A2N Kernel Control app and the A2N installer package are not part of this repository. They belong to ace2nutzer.
