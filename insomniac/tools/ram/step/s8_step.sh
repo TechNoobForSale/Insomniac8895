@@ -4,6 +4,7 @@
 # each of them alone and both together for a minute, and their speed against stock.
 # Needs root, s8ram and s8step.ko in the same folder.
 #	sh s8_step.sh		start, or go on after a freeze
+#	sh s8_step.sh 2093	only the RAM at 2093, with one kind of help after the other
 #	sh s8_step.sh stop	stop it, also when the connection was cut
 #	sh s8_step.sh new	forget earlier results
 # Every step is written to s8step.txt before it is tried. If the phone restarted in the
@@ -149,6 +150,29 @@ speed() {
 
 say ""
 say "=== $(date), $(uname -r), battery $(cat $R/sys/class/power_supply/battery/capacity) %, running for $(cut -d. -f1 $R/proc/uptime) seconds"
+
+# 2093 froze at 900 mV with everything as at 2080, which passed. 950 mV is the limit of
+# the RAM's supply in the phone's device tree. The corrections of the data lines were
+# only measured up to 1794, they fall with the clock.
+if [ "$1" = 2093 ]; then
+	sleep 0.3
+	volts 950 $BAR_MV
+	for w in 0 -3 -6; do
+		k=2093-950mV-write$w
+		try $k $SEC "2093 2093 933 $w" "2093 MHz at 950 mV, write correction $w" || continue
+		try $k-long $LONG "2093 2093 933 $w" "2093 MHz at 950 mV, write correction $w, $LONG seconds" || continue
+		say "2093 HOLDS: 950 mV, write correction $w"
+		speed $k-bandwidth "2093 2093 933 $w" "RAM 2093, crossbar 933"
+		try $k-1040-long $LONG "2093 2093 1040 $w" "2093 MHz with the crossbar at 1040, $LONG seconds" &&
+			speed $k-1040-bandwidth "2093 2093 1040 $w" "RAM 2093, crossbar 1040"
+		say "Done."
+		finish 0
+	done
+	say "2093 does not hold with any of these."
+	say "Done."
+	finish 0
+fi
+
 try copy $SEC "1794 1794 933 0" "the 2002 slot as an exact copy of 1794" || { say "Even the exact copy fails, so it is the slot itself. That's all for this script."; finish 0; }
 
 # the crossbar alone, RAM at its stock 1794
