@@ -9,6 +9,7 @@
  * them freezes the phone. So the slot of 2002 gets a copy of the trained 1794
  * step, and from there only the clock goes up.
  */
+#define CURRENT		0x8f48		/* kHz of the step the RAM is at */
 #define FVMAP		0x9400		/* clocks: the first header is the RAM's */
 #define PLL(row)	(0x9500 + 4 * (row))	/* M << 16 | P << 8 | S */
 #define SOURCE(row)	(0x956c + 4 * (row))	/* byte 2: source of the crossbar's clock */

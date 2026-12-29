@@ -50,9 +50,20 @@ try() {
 	(sleep 2; cat $P/now > $D/now.out) &
 	$D/s8ram check 2002 $2 > $D/s8ram.out; rc=$?
 	wait
-	while IFS= read -r l; do say "$l"; done < $D/s8ram.out
-	say "  registers: $(cat $D/now.out)"
+	now=$(cat $D/now.out)
+	# The kernel names the step after the clock registers, so it calls the copy "1794".
+	# The power chip itself knows which slot is in use.
+	case "$now" in "step 2002 RAM ${3%% *} "*) real=1;; *) real=0;; esac
+	while IFS= read -r l; do
+		case "$l" in *"did not stay"*) ;; *) say "$l";; esac
+	done < $D/s8ram.out
+	say "  power chip: $now"
 	rm -f $D/s8ram.out $D/now.out
+	[ $rc = 3 ] && rc=0
+	if [ $rc = 0 ] && [ $real = 0 ]; then
+		say "The RAM never got to the slot, so this says nothing. No restart needed."
+		finish 3
+	fi
 	if [ $rc != 0 ]; then
 		say "Stopped at $1 ($rc). Restart the phone now, then start this script once more."
 		finish $rc

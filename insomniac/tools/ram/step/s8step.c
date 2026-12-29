@@ -3,7 +3,8 @@
  * 2002 into a copy of the trained 1794 step with a clock of its own (core.h).
  *
  *   echo "<clock> <timings> <crossbar> <correction>" > /sys/module/s8step/parameters/slot
- *   cat /sys/module/s8step/parameters/now	RAM and crossbar clock from the clock registers
+ *   cat /sys/module/s8step/parameters/now	the power chip's current step, and RAM and
+ *						crossbar clock from the clock registers
  *
  * Write "slot" only while the RAM's maximum is 1794. It counts from the next switch to
  * 2002 on. rmmod and every restart bring the stock tables back.
@@ -54,7 +55,7 @@ static int now_get(char *buf, const struct kernel_param *kp)
 {
 	unsigned int mux = readl(cmu + 0x1034) & 7, div = (readl(cmu + 0x1834) & 0xf) + 1;
 
-	return sprintf(buf, "RAM %u crossbar %u\n", khz(mif + 0x100) / 2000,
+	return sprintf(buf, "step %u RAM %u crossbar %u\n", rd(CURRENT) / 1000, khz(mif + 0x100) / 2000,
 		       mux < 2 ? khz(cmu + (mux ? 0x140 : 0x120)) / 2000 / div : 0);
 }
 static const struct kernel_param_ops now_ops = { .get = now_get };
