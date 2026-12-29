@@ -100,7 +100,7 @@ try() {
 	( sleep 2; now; s=2
 	  while [ $((s + 10)) -lt $2 ]; do sleep 10; s=$((s + 10)); say "  $s seconds"; done ) &
 	busy=$!
-	$D/s8ram check 2002 $2 > $D/s8ram.out; rc=$?
+	$D/s8ram check 2002 $2 > $D/s8ram.out 2>/dev/null; rc=$?
 	wait $busy
 	busy=
 	now=$(cat $D/now.out)
@@ -141,9 +141,10 @@ speed() {
 	echo "$2" > $P/slot || finish
 	echo "BOOT $1 $BOOT" >> $LOG
 	say "TRY $1: speed against stock, the steps take turns. \"2002\" stands for $3."
-	$D/s8ram compare 4 1794 2002 > $D/s8ram.out; rc=$?
+	# its dots go to nowhere: when the connection is cut, they would end it
+	$D/s8ram compare 4 1794 2002 > $D/s8ram.out 2>/dev/null; rc=$?
 	while IFS= read -r l; do say "$l"; done < $D/s8ram.out
-	[ $rc = 0 ] && say "OK $1"
+	if [ $rc = 0 ]; then say "OK $1"; else say "BAD $1"; say "  no result ($rc)"; fi
 }
 
 say ""
@@ -161,7 +162,7 @@ while [ $bar -gt 936 ]; do
 	try bar-$bar-long $LONG "1794 1794 $bar 0" "crossbar $bar, RAM 1794, $LONG seconds" && break
 	bar=$((bar - 26))
 done
-[ $bar -gt 936 ] && speed speed-bar-$bar "1794 1794 $bar 0" "RAM 1794, crossbar $bar"
+[ $bar -gt 936 ] && speed bandwidth-bar-$bar "1794 1794 $bar 0" "RAM 1794, crossbar $bar"
 
 # the RAM alone, crossbar at its stock 933
 T=2002
@@ -176,12 +177,12 @@ while [ $ram -gt 1794 ]; do
 	try $ram-933-long $LONG "$ram $T 933 0" "RAM $ram, crossbar 933, $LONG seconds" && break
 	ram=$((ram - 26))
 done
-[ $ram -gt 1794 ] && speed speed-$ram-933 "$ram $T 933 0" "RAM $ram, crossbar 933"
+[ $ram -gt 1794 ] && speed bandwidth-$ram-933 "$ram $T 933 0" "RAM $ram, crossbar 933"
 
 # both
 if [ $ram -gt 1794 ] && [ $bar -gt 936 ]; then
 	try $ram-$bar-long $LONG "$ram $T $bar 0" "RAM $ram, crossbar $bar, $LONG seconds" &&
-		speed speed-$ram-$bar "$ram $T $bar 0" "RAM $ram, crossbar $bar"
+		speed bandwidth-$ram-$bar "$ram $T $bar 0" "RAM $ram, crossbar $bar"
 fi
 
 # the RAM above 2002, timings of 2093, crossbar at its stock 933
@@ -196,7 +197,7 @@ if [ $ram = 2002 ]; then
 		[ $c = 2002 ] && break
 		try $c-933-long $LONG "$c 2093 933 0" "RAM $c, crossbar 933, $LONG seconds" || continue
 		top=$c
-		speed speed-$c-933 "$c 2093 933 0" "RAM $c, crossbar 933"
+		speed bandwidth-$c-933 "$c 2093 933 0" "RAM $c, crossbar 933"
 		break
 	done
 fi
@@ -214,7 +215,7 @@ done
 for b in $passed; do
 	try bar-$b-${BAR2_MV}mV-long $LONG "1794 1794 $b 0" "crossbar $b at $BAR2_MV mV, RAM 1794, $LONG seconds" || continue
 	bar2=$b
-	speed speed-bar-$b "1794 1794 $b 0" "RAM 1794, crossbar $b"
+	speed bandwidth-bar-$b "1794 1794 $b 0" "RAM 1794, crossbar $b"
 	break
 done
 more=
