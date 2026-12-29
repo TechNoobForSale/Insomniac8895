@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "CPU heat limit (°C)",
+  "description": "Above this the kernel steps the CPU clocks down. Default 70.",
+  "min": "60",
+  "max": "115",
+  "progress": "s=$( grep max_temp_user /sys/power/cpu_dvfs_max_temp )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v - 60))",
+  "apply": "v=$((($1 + 60)))\necho $v > /sys/power/cpu_dvfs_max_temp"
+ }
+}

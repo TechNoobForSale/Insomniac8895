@@ -4,6 +4,22 @@ This is the list that a control app or a shell script needs. It comes from the s
 
 Frequencies are in kHz and voltages in uV, unless a row says otherwise.
 
+## Where each setting is in ThunderTweaks and hKtweaks
+
+Both apps come from Kernel Adiutor and only know fixed paths. This fork adds those paths next to the ones of A2N. They call the same code, so it does not matter which one you use.
+
+| Added file | What it does |
+|---|---|
+| `/sys/devices/system/cpu/cpufreq/mp-cpufreq/cluster0_volt_table`, `cluster1_volt_table` | voltages of the little and the big cores. Read: one `<kHz> <uV>` per line. Write: one such line, 450000 to 1400000 uV |
+| `volt_table` in `/sys/class/devfreq/17000010.devfreq_mif/` (RAM), `17000020.devfreq_int`, `17000030.devfreq_intcam`, `17000040.devfreq_disp`, `17000050.devfreq_cam` | the same for the RAM and the buses, 450000 to 950000 uV |
+| `volt_table`, `max_clock`, `min_clock` in `/sys/devices/platform/13900000.mali/` | GPU voltages, 450000 to 1000000 uV, and the clock range |
+| `scaling_max_freq`, `scaling_min_freq` of each core | writable again, but only for root. Android itself still can't change them, like in A2N |
+
+- ThunderTweaks copies the voltages it finds at its first start on a kernel and calls them "stock". Open it once before you undervolt.
+- A speed that is not in the table and a voltage outside the range are refused.
+- hKtweaks looks for the display and camera bus under the numbers of the S7, so there it only shows the RAM and INT.
+- Settings that neither app has a page for are in [../controls](../controls): 24 buttons for "Custom Controls".
+
 ## CPU
 
 Path prefix: `/sys/devices/system/cpu/cpufreq/policy0/` (little) and `policy4/` (big).
@@ -12,6 +28,14 @@ Path prefix: `/sys/devices/system/cpu/cpufreq/policy0/` (little) and `policy4/` 
 |---|---|---|
 | `user_scaling_max_freq`, `user_scaling_min_freq` | a step of the cluster | above 1690000 little, 2314000 big |
 | `ondemand/` (`sampling_rate`, `up_threshold`, `sampling_down_factor`, `ignore_nice_load`, `io_is_busy`, `boost`) | number | no |
+
+`ondemand/down_threshold` is read only: up_threshold x 741 / 858 - 25. With `boost` on, a load over up_threshold goes straight to the highest clock. With it off, it goes up one step at a time.
+
+| File in `/sys/kernel/hmp/` | Write | Was locked |
+|---|---|---|
+| `up_threshold`, `down_threshold` | 1 to 1024, default 64 and 16. A task over the first moves to the big cores, under the second back to the little ones | no |
+| `sb_up_threshold`, `sb_down_threshold` | the same while semiboost is on | no |
+| `boost`, `semiboost`, `boostpulse`, `boostpulse_duration`, `family_boost`, `active_down_migration`, `aggressive_up_migration` | number | no |
 
 | File in `/sys/power/` | Write | Was locked |
 |---|---|---|
@@ -37,7 +61,7 @@ Path prefix: `/sys/devices/system/cpu/cpufreq/policy0/` (little) and `policy4/` 
 
 | File | Write | Was locked |
 |---|---|---|
-| `user_max_clock`, `user_min_clock` | 260000, 338000, 385000, 455000, 572000, 683000, 764000, 839000 | above 572000 |
+| `user_max_clock`, `user_min_clock` | 260000, 338000, 385000, 455000, 546000, 572000, 683000, 764000, 839000 | above 572000 |
 | `gpu_volt` | `<kHz> <uV>`, 450000 to 1000000 uV | yes |
 | `gpu_dvfs_max_temp` | °C, up to 110. Default 70 | yes |
 | `up_threshold` | 40 to 100. Default 85 | no |
@@ -61,10 +85,12 @@ Path prefix: `/sys/devices/system/cpu/cpufreq/policy0/` (little) and `policy4/` 
 |---|---|---|
 | `/sys/kernel/led_rgb/blink_delays` | `blink_on_delay=` or `blink_off_delay=` and ms, 200 to 10000 | yes |
 | `/sys/kernel/led_rgb/force_curr_mode` | `normal`, `low` or `dynamic` | yes |
-| `torch_max_brightness` of the camera flash | 1 to 17. Default 5 | yes |
+| `/sys/class/camera/flash/torch_max_brightness` | 1 to 17. Default 5 | yes |
 | `/sys/kernel/wl_android/wifi_band` | 0 both, 1 only 2.4 GHz, 2 only 5 GHz | yes |
-| `use_input_booster` of the input module | `Y` or `N` | no |
-| `audio_pm_qos_lit`, `audio_pm_qos_big` of the abox module | kHz | no |
+| `/sys/module/input_core/parameters/use_input_booster` | `Y` or `N` | no |
+| `/sys/module/abox/parameters/audio_pm_qos_lit` | lowest little clock while sound plays, 455000 to 2002000 kHz | no |
+| `/sys/module/abox/parameters/audio_pm_qos_big` | lowest big clock while sound plays, 741000 to 2808000 kHz | no |
+| `/sys/kernel/mm/ksm/pages_to_scan_after_full_scan`, `mb_sharing` | KSM, the first is a number, the second read only | no |
 
 ## Not found in the kernel yet
 

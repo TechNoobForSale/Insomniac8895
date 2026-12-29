@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Battery heat limit while charging (°C)",
+  "description": "Above this the charging current goes down. Default 40.",
+  "min": "30",
+  "max": "50",
+  "progress": "s=$( grep max_temp /sys/kernel/sec_bat/batt_max_temp )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v - 30))",
+  "apply": "v=$((($1 + 30)))\necho $v > /sys/kernel/sec_bat/batt_max_temp"
+ }
+}

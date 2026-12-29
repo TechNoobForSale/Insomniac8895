@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "switch",
+  "title": "Apps on all cores",
+  "description": "On: open apps may use all 8 cores, as Samsung had it. Off: only the 4 big cores, the A2N way.",
+  "enable": "s=$(cat /dev/cpuset/top-app/cpus)\n[ \"$s\" = 0-7 ] && echo 1 || echo 0",
+  "apply": "if [ \"$1\" = 1 ]; then a=0-7; b=0-2,4-7; else a=4-7; b=4-7; fi\necho $a > /dev/cpuset/top-app/cpus\necho $b > /dev/cpuset/foreground/cpus"
+ }
+}

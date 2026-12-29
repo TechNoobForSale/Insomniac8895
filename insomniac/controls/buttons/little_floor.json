@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "generic",
+  "title": "Lowest clock of the little cores (kHz)",
+  "description": "Floor for all apps. 0 = none. A2N sets 598000 at boot.",
+  "value": "s=$(cat /sys/power/user_cpu0_min_freq_limit)\necho ${s//[!0-9]/}",
+  "apply": "echo $1 > /sys/power/user_cpu0_min_freq_limit"
+ }
+}

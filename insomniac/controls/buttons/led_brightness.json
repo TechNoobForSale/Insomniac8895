@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Notification light, brightness",
+  "description": "0 = by the room light, 1 = normal, 2 = low. Default 0.",
+  "min": "0",
+  "max": "2",
+  "progress": "s=$( [ -r /sys/kernel/led_rgb/force_curr_mode ] && (grep -q \"NORMAL.*Y\" /sys/kernel/led_rgb/force_curr_mode && echo 1 || (grep -q \"LOW.*Y\" /sys/kernel/led_rgb/force_curr_mode && echo 2 || echo 0)) )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v - 0))",
+  "apply": "v=$((($1 + 0)))\ncase $v in 1) m=normal;; 2) m=low;; *) m=dynamic;; esac\necho $m > /sys/kernel/led_rgb/force_curr_mode"
+ }
+}

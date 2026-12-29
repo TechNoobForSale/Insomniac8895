@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Notification light, time on (x 100 ms)",
+  "description": "Default 3.",
+  "min": "2",
+  "max": "100",
+  "progress": "s=$( grep on_delay /sys/kernel/led_rgb/blink_delays )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v / 100 - 2))",
+  "apply": "v=$((($1 + 2) * 100))\necho blink_on_delay=$v > /sys/kernel/led_rgb/blink_delays"
+ }
+}

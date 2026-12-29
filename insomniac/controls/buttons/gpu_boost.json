@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "switch",
+  "title": "GPU boost",
+  "description": "Lets the GPU jump to a high clock quickly. Default on.",
+  "enable": "grep -c Y /sys/kernel/gpu/boost",
+  "apply": "echo $1 > /sys/kernel/gpu/boost"
+ }
+}

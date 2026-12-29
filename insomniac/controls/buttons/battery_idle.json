@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "switch",
+  "title": "Run from the charger only",
+  "description": "The phone uses the charger and leaves the battery alone.",
+  "enable": "grep -c ENABLED /sys/kernel/sec_bat/batt_idle",
+  "apply": "echo $1 > /sys/kernel/sec_bat/batt_idle"
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Charging current, wireless (x 100 mA)",
+  "description": "Highest current into the battery. Default 15, wireless 10.",
+  "min": "2",
+  "max": "30",
+  "progress": "s=$( grep \"^WC charging\" /sys/kernel/sec_bat/charger_current )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v / 100 - 2))",
+  "apply": "v=$((($1 + 2) * 100))\necho wc=$v > /sys/kernel/sec_bat/charger_current"
+ }
+}

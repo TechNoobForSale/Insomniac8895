@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "generic",
+  "title": "GPU top clock with the screen off (kHz)",
+  "description": "One of the GPU's clock steps.",
+  "value": "s=$(cat /sys/module/exynos_acme/parameters/gpu_suspend_max_freq)\necho ${s//[!0-9]/}",
+  "apply": "echo $1 > /sys/module/exynos_acme/parameters/gpu_suspend_max_freq"
+ }
+}

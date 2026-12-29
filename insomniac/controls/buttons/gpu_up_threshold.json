@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "GPU load for the next clock step (%)",
+  "description": "Lower is faster and warmer. Default 85.",
+  "min": "40",
+  "max": "100",
+  "progress": "s=$( cat /sys/kernel/gpu/up_threshold )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v - 40))",
+  "apply": "v=$((($1 + 40)))\necho $v > /sys/kernel/gpu/up_threshold"
+ }
+}

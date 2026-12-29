@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "switch",
+  "title": "Water detection",
+  "description": "Blocks charging when the USB port is wet. Leave it on unless the port gives false alarms.",
+  "enable": "grep -c ENABLED /sys/kernel/sec_bat/water_detection",
+  "apply": "echo $1 > /sys/kernel/sec_bat/water_detection"
+ }
+}

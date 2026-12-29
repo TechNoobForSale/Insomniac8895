@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Battery care, stop charging at (%)",
+  "description": "100 = off, the default.",
+  "min": "50",
+  "max": "100",
+  "progress": "s=$( (cat /sys/kernel/sec_bat/batt_care; echo Level 100) | grep -m 1 Level )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v - 50))",
+  "apply": "v=$((($1 + 50)))\necho $v > /sys/kernel/sec_bat/batt_care"
+ }
+}

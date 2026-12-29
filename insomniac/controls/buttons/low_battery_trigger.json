@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Low battery trigger (x 10 mV)",
+  "description": "Under this battery voltage the clocks step down. Default 340.",
+  "min": "340",
+  "max": "360",
+  "progress": "s=$( cat /sys/power/dvfs_dev_low_vol_trig )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v / 10 - 340))",
+  "apply": "v=$((($1 + 340) * 10))\necho $v > /sys/power/dvfs_dev_low_vol_trig"
+ }
+}

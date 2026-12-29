@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Time between heat checks (ms)",
+  "description": "How often the kernel looks at the heat and the battery voltage. Default 6.",
+  "min": "1",
+  "max": "50",
+  "progress": "s=$( cat /sys/power/dvfs_sleep_time_ms )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v - 1))",
+  "apply": "v=$((($1 + 1)))\necho $v > /sys/power/dvfs_sleep_time_ms"
+ }
+}

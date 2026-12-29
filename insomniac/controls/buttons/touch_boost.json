@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "switch",
+  "title": "Touch boost",
+  "description": "Raises the CPU clocks for a moment when you touch the screen. Default on.",
+  "enable": "grep -c Y /sys/module/input_core/parameters/use_input_booster",
+  "apply": "echo $1 > /sys/module/input_core/parameters/use_input_booster"
+ }
+}

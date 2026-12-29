@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "control": {
+  "id": "generic",
+  "title": "Lowest clock of the big cores (kHz)",
+  "description": "Floor for all apps. 0 = none, the default.",
+  "value": "s=$(cat /sys/power/user_cpu4_min_freq_limit)\necho ${s//[!0-9]/}",
+  "apply": "echo $1 > /sys/power/user_cpu4_min_freq_limit"
+ }
+}
