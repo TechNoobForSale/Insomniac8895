@@ -25,6 +25,8 @@
 #include <linux/module.h>
 #include <linux/freezer.h>
 #include <linux/wakelock.h>
+#include <dt-bindings/clock/exynos8895.h>
+#include <soc/samsung/cal-if.h>
 
 #include "exynos-acme.h"
 
@@ -42,6 +44,7 @@
 #define DVFS_DEV_LOW_VOL_TRIG_MAX	(3600)	/* mV */
 int dvfs_dev_low_vol_trig = 3400; /* mV */
 static struct task_struct *vol_dvfs_thread = NULL;
+static struct kobject *mp_cpufreq_kobj;
 static unsigned int cpu4_dvfs_limit_freq_vol = 0;
 static unsigned int cpu0_dvfs_limit_freq_vol = 0;
 unsigned int gpu_dvfs_limit_freq_vol = 0;
@@ -844,6 +847,35 @@ static ssize_t store_cpu_big_volt(struct kobject *kobj, struct attribute *attr, 
 	return -EINVAL;
 }
 
+/*
+ * The same voltages as cpu_lit_volt and cpu_big_volt, under the path and in
+ * the format that ThunderTweaks and hKtweaks know:
+ * /sys/devices/system/cpu/cpufreq/mp-cpufreq/cluster{0,1}_volt_table
+ */
+static ssize_t show_cluster0_volt_table(struct kobject *kobj, struct attribute *attr, char *buf)
+{
+	return fvmap_show_volt_table(ACPM_DVFS_CPUCL1, buf);
+}
+
+static ssize_t store_cluster0_volt_table(struct kobject *kobj, struct attribute *attr, const char *buf, size_t count)
+{
+	int ret = fvmap_store_volt_table(ACPM_DVFS_CPUCL1, buf, 450000, 1400000);
+
+	return ret ? ret : count;
+}
+
+static ssize_t show_cluster1_volt_table(struct kobject *kobj, struct attribute *attr, char *buf)
+{
+	return fvmap_show_volt_table(ACPM_DVFS_CPUCL0, buf);
+}
+
+static ssize_t store_cluster1_volt_table(struct kobject *kobj, struct attribute *attr, const char *buf, size_t count)
+{
+	int ret = fvmap_store_volt_table(ACPM_DVFS_CPUCL0, buf, 450000, 1400000);
+
+	return ret ? ret : count;
+}
+
 static ssize_t store_update_dvfs_table(struct kobject *kobj, struct attribute *attr, const char *buf, size_t count)
 {
 	unsigned int id = 0, rate = 0, volt = 0;
@@ -1394,6 +1426,12 @@ __ATTR(cpu_big_volt, 0600,
 static struct global_attr sysfs_print_dvfs_table =
 __ATTR(print_dvfs_table, 0600,
 		NULL, store_print_dvfs_table);
+static struct global_attr sysfs_cluster0_volt_table =
+__ATTR(cluster0_volt_table, 0644,
+		show_cluster0_volt_table, store_cluster0_volt_table);
+static struct global_attr sysfs_cluster1_volt_table =
+__ATTR(cluster1_volt_table, 0644,
+		show_cluster1_volt_table, store_cluster1_volt_table);
 static struct global_attr sysfs_update_dvfs_table =
 __ATTR(update_dvfs_table, 0600,
 		NULL, store_update_dvfs_table);
@@ -1447,6 +1485,18 @@ static void init_sysfs(void)
 
 	if (sysfs_create_file(power_kobj, &sysfs_update_dvfs_table.attr))
 		pr_err("CPU DVFS: failed to create update_dvfs_table node\n");
+
+	mp_cpufreq_kobj = kobject_create_and_add("mp-cpufreq", cpufreq_global_kobject);
+	if (!mp_cpufreq_kobj) {
+		pr_err("CPU DVFS: failed to create mp-cpufreq folder\n");
+		return;
+	}
+
+	if (sysfs_create_file(mp_cpufreq_kobj, &sysfs_cluster0_volt_table.attr))
+		pr_err("CPU DVFS: failed to create cluster0_volt_table node\n");
+
+	if (sysfs_create_file(mp_cpufreq_kobj, &sysfs_cluster1_volt_table.attr))
+		pr_err("CPU DVFS: failed to create cluster1_volt_table node\n");
 }
 
 static int parse_ufc_ctrl_info(struct exynos_cpufreq_domain *domain,

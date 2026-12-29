@@ -96,6 +96,11 @@ extern int cal_asv_get_tablever(void);
 extern int cal_init(void);
 extern int cal_if_init(void *);
 
+/* "<kHz> <uV>" lists for kernel manager apps, id is an ACPM_DVFS_* clock */
+extern ssize_t fvmap_show_volt_table(unsigned int id, char *buf);
+extern int fvmap_store_volt_table(unsigned int id, const char *buf,
+				unsigned int min_uv, unsigned int max_uv);
+
 /* It is for debugging. */
 #define cal_vclk_dbg_info(a)	do{} while(0);
 //extern void cal_vclk_dbg_info(unsigned int id);

@@ -792,6 +792,35 @@ static ssize_t store_user_scaling_min_freq
 	return count;
 }
 
+/*
+ * Kernel manager apps only know scaling_min_freq and scaling_max_freq. Root
+ * gets the same function as user_scaling_*, while Android's own services and
+ * init stay locked out as in A2N, so they cannot change the user's limits.
+ */
+static bool scaling_write_allowed(void)
+{
+	return uid_eq(current_euid(), GLOBAL_ROOT_UID) &&
+			task_tgid_nr(current) != 1;
+}
+
+static ssize_t store_scaling_max_freq
+(struct cpufreq_policy *policy, const char *buf, size_t count)
+{
+	if (!scaling_write_allowed())
+		return -EPERM;
+
+	return store_user_scaling_max_freq(policy, buf, count);
+}
+
+static ssize_t store_scaling_min_freq
+(struct cpufreq_policy *policy, const char *buf, size_t count)
+{
+	if (!scaling_write_allowed())
+		return -EPERM;
+
+	return store_user_scaling_min_freq(policy, buf, count);
+}
+
 /**
  * show_cpuinfo_cur_freq - current CPU frequency as detected by hardware
  */
@@ -963,8 +992,8 @@ cpufreq_freq_attr_ro(scaling_cur_freq);
 cpufreq_freq_attr_ro(bios_limit);
 cpufreq_freq_attr_ro(related_cpus);
 cpufreq_freq_attr_ro(affected_cpus);
-cpufreq_freq_attr_ro(scaling_min_freq);
-cpufreq_freq_attr_ro(scaling_max_freq);
+cpufreq_freq_attr_rw(scaling_min_freq);
+cpufreq_freq_attr_rw(scaling_max_freq);
 cpufreq_freq_attr_rw(user_scaling_min_freq);
 cpufreq_freq_attr_rw(user_scaling_max_freq);
 cpufreq_freq_attr_rw(scaling_governor);

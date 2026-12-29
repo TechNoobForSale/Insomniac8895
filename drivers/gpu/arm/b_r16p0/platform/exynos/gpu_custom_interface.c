@@ -21,6 +21,8 @@
 #include <linux/reboot.h>
 #include <linux/thermal.h>
 #include <linux/syscalls.h>
+#include <dt-bindings/clock/exynos8895.h>
+#include <soc/samsung/cal-if.h>
 #include <linux/kthread.h>
 #include <linux/cpufreq.h>
 #include <linux/freezer.h>
@@ -1840,6 +1842,56 @@ static ssize_t set_kernel_sysfs_gpu_volt(struct kobject *kobj, struct kobj_attri
 	return -EINVAL;
 }
 
+/*
+ * user_max_clock, user_min_clock and gpu_volt once more, in the GPU's device
+ * folder and in the format that ThunderTweaks and hKtweaks know.
+ */
+static ssize_t show_max_clock(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	if (!platform)
+		return -ENODEV;
+
+	return sprintf(buf, "%d\n", platform->gpu_max_clock);
+}
+
+static ssize_t set_max_clock(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+	return set_kernel_sysfs_user_max_clock(NULL, NULL, buf, count);
+}
+
+static ssize_t show_min_clock(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	if (!platform)
+		return -ENODEV;
+
+	return sprintf(buf, "%d\n", platform->gpu_min_clock);
+}
+
+static ssize_t set_min_clock(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+	return set_kernel_sysfs_user_min_clock(NULL, NULL, buf, count);
+}
+
+static ssize_t show_volt_table(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return fvmap_show_volt_table(ACPM_DVFS_G3D, buf);
+}
+
+static ssize_t set_volt_table(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+	int ret = fvmap_store_volt_table(ACPM_DVFS_G3D, buf, 450000, 1000000);
+
+	if (ret)
+		return ret;
+
+	gpu_dvfs_update_asv_table(pkbdev);
+	return count;
+}
+
+static DEVICE_ATTR(max_clock, S_IRUGO|S_IWUSR, show_max_clock, set_max_clock);
+static DEVICE_ATTR(min_clock, S_IRUGO|S_IWUSR, show_min_clock, set_min_clock);
+static DEVICE_ATTR(volt_table, S_IRUGO|S_IWUSR, show_volt_table, set_volt_table);
+
 static ssize_t show_kernel_sysfs_gpu_time_in_state(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
 	ssize_t ret = 0;
@@ -2546,6 +2598,11 @@ int gpu_create_sysfs_file(struct device *dev)
 #endif
 
 #ifdef CONFIG_MALI_DEBUG_KERNEL_SYSFS
+	if (device_create_file(dev, &dev_attr_max_clock) ||
+			device_create_file(dev, &dev_attr_min_clock) ||
+			device_create_file(dev, &dev_attr_volt_table))
+		GPU_LOG(DVFS_ERROR, DUMMY, 0u, 0u, "couldn't create sysfs files for kernel managers\n");
+
 	external_kobj = kobject_create_and_add("gpu", kernel_kobj);
 	if (!external_kobj) {
 		GPU_LOG(DVFS_ERROR, DUMMY, 0u, 0u, "couldn't create Kobj for group [KERNEL - GPU]\n");
@@ -2613,6 +2670,9 @@ void gpu_remove_sysfs_file(struct device *dev)
 	device_remove_file(dev, &dev_attr_cl_boost);
 #endif
 #ifdef CONFIG_MALI_DEBUG_KERNEL_SYSFS
+	device_remove_file(dev, &dev_attr_max_clock);
+	device_remove_file(dev, &dev_attr_min_clock);
+	device_remove_file(dev, &dev_attr_volt_table);
 	kobject_put(external_kobj);
 #endif
 }

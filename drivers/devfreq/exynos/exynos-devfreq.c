@@ -29,6 +29,7 @@
 #include <linux/exynos-wd.h>
 
 #include <soc/samsung/exynos-devfreq.h>
+#include <soc/samsung/cal-if.h>
 #include <soc/samsung/tmu.h>
 #include <soc/samsung/ect_parser.h>
 #include <soc/samsung/exynos-dm.h>
@@ -468,6 +469,25 @@ static ssize_t store_scaling_devfreq_min(struct device *dev,
 }
 
 static DEVICE_ATTR(scaling_devfreq_min, 0640, show_scaling_devfreq_min, store_scaling_devfreq_min);
+
+/* "<kHz> <uV>" list of the clock for kernel manager apps. The rails stop at 950 mV */
+static ssize_t show_volt_table(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct exynos_devfreq_data *data = dev_get_drvdata(dev->parent);
+
+	return fvmap_show_volt_table(data->dfs_id, buf);
+}
+
+static ssize_t store_volt_table(struct device *dev, struct device_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct exynos_devfreq_data *data = dev_get_drvdata(dev->parent);
+	int ret = fvmap_store_volt_table(data->dfs_id, buf, 450000, 950000);
+
+	return ret ? ret : count;
+}
+
+static DEVICE_ATTR(volt_table, 0644, show_volt_table, store_volt_table);
 
 /* get frequency and delay time data from string */
 static unsigned int *get_tokenized_data(const char *buf, int *num_tokens)
@@ -2248,6 +2268,10 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq pm_qos_min\n");
 
+	ret = sysfs_create_file(&data->devfreq->dev.kobj, &dev_attr_volt_table.attr);
+	if (ret)
+		dev_warn(data->dev, "failed create sysfs for the voltage table\n");
+
 #ifdef CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG
 	ret = sysfs_create_group(&data->devfreq->dev.kobj, &exynos_devfreq_attr_group);
 	if (ret)
@@ -2345,6 +2369,7 @@ static int exynos_devfreq_remove(struct platform_device *pdev)
 	int nr_constraint;
 #endif
 	sysfs_remove_file(&data->devfreq->dev.kobj, &dev_attr_scaling_devfreq_min.attr);
+	sysfs_remove_file(&data->devfreq->dev.kobj, &dev_attr_volt_table.attr);
 #ifdef CONFIG_ARM_EXYNOS_DEVFREQ_DEBUG
 	sysfs_remove_group(&data->devfreq->dev.kobj, &exynos_devfreq_attr_group);
 #endif

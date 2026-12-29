@@ -261,6 +261,64 @@ void update_fvmap(int id, int rate, int volt)
 	}
 }
 
+/*
+ * Plain "<kHz> <uV>" lists, one speed per line, highest speed first. This is
+ * the format that kernel manager apps read and write (volt_table files).
+ */
+ssize_t fvmap_show_volt_table(unsigned int id, char *buf)
+{
+	struct fvmap_header *fvmap_header = fvmap_base;
+	struct rate_volt_header *rvh;
+	unsigned int idx = GET_IDX(id);
+	ssize_t len = 0;
+	int i;
+
+	if (!fvmap_base || !IS_ACPM_VCLK(id) ||
+			idx >= cmucal_get_list_size(ACPM_VCLK_TYPE))
+		return -ENODEV;
+
+	rvh = fvmap_base + fvmap_header[idx].o_ratevolt;
+
+	for (i = 0; i < fvmap_header[idx].num_of_lv; i++)
+		len += scnprintf(buf + len, PAGE_SIZE - len, "%u %u\n",
+				rvh->table[i].rate, rvh->table[i].volt);
+
+	return len;
+}
+
+int fvmap_store_volt_table(unsigned int id, const char *buf,
+				unsigned int min_uv, unsigned int max_uv)
+{
+	struct fvmap_header *fvmap_header = fvmap_base;
+	struct rate_volt_header *rvh;
+	unsigned int idx = GET_IDX(id);
+	unsigned int rate, volt;
+	int i;
+
+	if (!fvmap_base || !IS_ACPM_VCLK(id) ||
+			idx >= cmucal_get_list_size(ACPM_VCLK_TYPE))
+		return -ENODEV;
+
+	if (sscanf(buf, "%u %u", &rate, &volt) != 2)
+		return -EINVAL;
+
+	if (volt < min_uv || volt > max_uv)
+		return -EINVAL;
+
+	rvh = fvmap_base + fvmap_header[idx].o_ratevolt;
+
+	for (i = 0; i < fvmap_header[idx].num_of_lv; i++) {
+		if (rvh->table[i].rate != rate)
+			continue;
+		update_fvmap(fvmap_header[idx].dvfs_type, rate, volt);
+		pr_info("%s: id %u - rate %u kHz - volt %u uV\n",
+				__func__, idx, rate, volt);
+		return 0;
+	}
+
+	return -EINVAL;
+}
+
 static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base)
 {
 	struct fvmap_header *fvmap_header, *raw_header;
