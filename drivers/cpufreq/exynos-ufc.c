@@ -59,10 +59,11 @@ DEFINE_MUTEX(dvfs_vol_lock);
 #define FREQ_STEP_1	338000
 #define FREQ_STEP_2	385000
 #define FREQ_STEP_3	455000
-#define FREQ_STEP_4	572000
-#define FREQ_STEP_5	683000
-#define FREQ_STEP_6	764000
-#define FREQ_STEP_7	839000
+#define FREQ_STEP_4	546000
+#define FREQ_STEP_5	572000
+#define FREQ_STEP_6	683000
+#define FREQ_STEP_7	764000
+#define FREQ_STEP_8	839000
 
 
 /* custom CPU DVFS driver for Exynos Mongoose M2 */
@@ -1235,14 +1236,18 @@ static int vol_dvfs_kthread(void *nothing)
 
 		if (vol <= dvfs_dev_low_vol_trig) {
 			/* set stock freq */
-			if ((cpu4_dvfs_limit_freq_vol > FREQ_STEP_CL1_12) || (gpu_dvfs_limit_freq_vol > FREQ_STEP_4) ||
+			if ((cpu4_dvfs_limit_freq_vol > FREQ_STEP_CL1_12) || (gpu_dvfs_limit_freq_vol > FREQ_STEP_5) ||
 					(cpu0_dvfs_limit_freq_vol > FREQ_STEP_CL0_8)) {
-				gpu_freq = FREQ_STEP_4;
+				gpu_freq = FREQ_STEP_5;
 				platform->gpu_vk_boost_mif_min_clk_lock = 1794000;
 				lit_freq = FREQ_STEP_CL0_8;
 				big_freq = FREQ_STEP_CL1_12;
 
 			/* GPU */
+			} else if (gpu_dvfs_limit_freq_vol == FREQ_STEP_5) {
+				gpu_freq = FREQ_STEP_4;
+				platform->gpu_vk_boost_mif_min_clk_lock = 1794000;
+
 			} else if (gpu_dvfs_limit_freq_vol == FREQ_STEP_4) {
 				gpu_freq = FREQ_STEP_3;
 				platform->gpu_vk_boost_mif_min_clk_lock = 1540000;

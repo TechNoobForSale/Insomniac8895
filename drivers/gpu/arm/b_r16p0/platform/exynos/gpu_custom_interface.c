@@ -61,10 +61,11 @@ struct exynos_context *platform = NULL;
 #define FREQ_STEP_1	338000
 #define FREQ_STEP_2	385000
 #define FREQ_STEP_3	455000
-#define FREQ_STEP_4	572000
-#define FREQ_STEP_5	683000
-#define FREQ_STEP_6	764000
-#define FREQ_STEP_7	839000
+#define FREQ_STEP_4	546000
+#define FREQ_STEP_5	572000
+#define FREQ_STEP_6	683000
+#define FREQ_STEP_7	764000
+#define FREQ_STEP_8	839000
 
 static int gpu_dvfs_max_temp_user = 70;
 int gpu_dvfs_max_temp_cal = 0;
@@ -1676,7 +1677,7 @@ static ssize_t set_kernel_sysfs_user_max_clock(struct kobject *kobj, struct kobj
 	}
 
 	if (sscanf(buf, "%d", &val)) {
-		if (val == 260000 || val == 338000 || val == 385000 || val == 455000 || val == 572000 || val == 683000 || val == 764000 || val == 839000) {
+		if (val == 260000 || val == 338000 || val == 385000 || val == 455000 || val == 546000 || val == 572000 || val == 683000 || val == 764000 || val == 839000) {
 			if (val < platform->gpu_min_clock) {
 				pr_warn("[%s] max_freq can't be lower than min_freq!\n",__func__);
 				return -EINVAL;
@@ -1782,7 +1783,7 @@ static ssize_t set_kernel_sysfs_user_min_clock(struct kobject *kobj, struct kobj
 	}
 
 	if (sscanf(buf, "%d", &val)) {
-		if (val == 260000 || val == 338000 || val == 385000 || val == 455000 || val == 572000 || val == 683000 || val == 764000 || val == 839000) {
+		if (val == 260000 || val == 338000 || val == 385000 || val == 455000 || val == 546000 || val == 572000 || val == 683000 || val == 764000 || val == 839000) {
 			if (val > platform->gpu_max_clock) {
 				pr_warn("[%s] min_freq can't be higher than max_freq!\n",__func__);
 				return -EINVAL;
@@ -2230,10 +2231,12 @@ static int gpu_dvfs_kthread(void *nothing)
 			pr_warn("%s: GPU DVFS: GPU_DVFS_AVOID_SHUTDOWN_TEMP %u C reached! - CURR_TEMP: %d C ! - gpu_dvfs_max_temp_cal: %d C, calibrating to: %d C ... - gpu_dvfs_limit_freq: %u KHz\n", 
 					__func__ , GPU_DVFS_AVOID_SHUTDOWN_TEMP, gpu_temp, gpu_dvfs_max_temp_cal, (gpu_dvfs_max_temp_cal - GPU_DVFS_STEP_DOWN_TEMP), gpu_dvfs_limit_freq);
 			sanitize_gpu_dvfs(true);
-			freq = FREQ_STEP_4;
+			freq = FREQ_STEP_5;
 
 		} else if (gpu_temp >= gpu_dvfs_max_temp_cal) {
-			if (gpu_dvfs_limit_freq == FREQ_STEP_7)
+			if (gpu_dvfs_limit_freq == FREQ_STEP_8)
+				freq = FREQ_STEP_7;
+			else if (gpu_dvfs_limit_freq == FREQ_STEP_7)
 				freq = FREQ_STEP_6;
 			else if (gpu_dvfs_limit_freq == FREQ_STEP_6)
 				freq = FREQ_STEP_5;
@@ -2263,6 +2266,8 @@ static int gpu_dvfs_kthread(void *nothing)
 				freq = FREQ_STEP_6;
 			else if (gpu_dvfs_limit_freq == FREQ_STEP_6)
 				freq = FREQ_STEP_7;
+			else if (gpu_dvfs_limit_freq == FREQ_STEP_7)
+				freq = FREQ_STEP_8;
 		}
 
 		prev_temp = gpu_temp;
