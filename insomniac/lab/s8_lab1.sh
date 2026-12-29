@@ -16,8 +16,12 @@ rm -rf "$W" "$D/s8lab1.tgz"; mkdir -p "$W" || exit 1
 
 [ -d $P ] || insmod $D/insomniac_s8.ko || { echo "The module does not load. It needs the Insomniac kernel 0.1.1, this is $(uname -r)"; exit 1; }
 uname -a > $W/uname.txt
-[ -f $P/ect ] && cat $P/ect > $W/ect.bin
-dd if=$P/acpm of=$W/acpm.bin bs=4096 2>/dev/null
+# each step is written to the storage at once, so nothing is lost in a crash
+[ -f $P/ect ] && cat $P/ect > $W/ect.bin; sync
+echo "1/3 clock and RAM table: $(wc -c < $W/ect.bin) bytes"
+dd if=$P/acpm of=$W/acpm.bin bs=4096 2>/dev/null; sync
+echo "2/3 power chip: $(wc -c < $W/acpm.bin) bytes"
+echo "3/3 clocks at each RAM speed"
 
 old=$(cat $F); old=${old%% *}
 trap 'echo $old > $F' EXIT
@@ -28,7 +32,7 @@ for v in 0 858000 962000 1170000 1469000 1703000 2002000 2314000; do
     cat $P/clocks
     echo "after ram $(cat $M/cur_freq)"
   } > $W/clocks_$v.txt
-  head -n 1 $W/clocks_$v.txt
+  sync; head -n 1 $W/clocks_$v.txt
 done
 echo $old > $F; trap - EXIT
 dd if=$P/acpm of=$W/acpm_after.bin bs=4096 2>/dev/null

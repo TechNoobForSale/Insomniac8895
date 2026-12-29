@@ -25,8 +25,7 @@
 #define ECT_VA		(VMALLOC_START + 0xF6000000 + 0x02D00000)	/* as in ect_parser.c */
 #define ECT_MAX		0x80000
 
-extern unsigned int ra_recalc_rate(unsigned int id);
-
+static unsigned int (*get_value)(unsigned int id);	/* ra_get_value() in cal-if/ra.c */
 static struct proc_dir_entry *dir;
 static void __iomem *sram;
 static void *ect;		/* a copy, made with faults caught */
@@ -76,6 +75,50 @@ static bool always_on(unsigned int paddr)
 	return false;
 }
 
+static bool mapped(void __iomem *reg)
+{
+	return (unsigned long)reg >= VMALLOC_START && (unsigned long)reg < VMALLOC_END;
+}
+
+/*
+ * The clock that a node gives now, 0 when unknown. Samsung's ra_recalc_rate()
+ * follows a switch to its source without looking whether it has a list of
+ * sources; the test outputs (*_CLKOUT0/1) have none and the phone crashes. So
+ * this one checks every step and stays inside the units that are always on.
+ */
+static unsigned int rate_of(unsigned int id, int depth)
+{
+	struct cmucal_clk *clk = cmucal_get_node(id);
+	struct cmucal_mux *mux;
+	unsigned int val;
+
+	if (!clk || depth > 20)
+		return 0;
+
+	switch (GET_TYPE(clk->id)) {
+	case FIXED_RATE_TYPE:
+		return to_clk_fixed_rate(clk)->fixed_rate;
+	case FIXED_FACTOR_TYPE:
+		return rate_of(clk->pid, depth + 1) / (to_clk_fixed_factor(clk)->ratio + 1);
+	case PLL_TYPE:
+		return mapped(clk->pll_con0) && always_on(clk->paddr) ? get_value(clk->id) : 0;
+	case DIV_TYPE:
+		if (!mapped(clk->offset) || !always_on(clk->paddr))
+			return 0;
+		return rate_of(clk->pid, depth + 1) / (get_value(clk->id) + 1);
+	case MUX_TYPE:
+		mux = to_clk_mux(clk);
+		if (!mux->pid || !mapped(clk->offset) || !always_on(clk->paddr))
+			return 0;
+		val = get_value(clk->id);
+		return val < mux->num_parents ? rate_of(mux->pid[val], depth + 1) : 0;
+	case GATE_TYPE:
+		return rate_of(clk->pid, depth + 1);
+	}
+
+	return 0;
+}
+
 static int clocks_show(struct seq_file *s, void *v)
 {
 	static const unsigned int types[] = { PLL_TYPE, MUX_TYPE, DIV_TYPE };
@@ -89,11 +132,13 @@ static int clocks_show(struct seq_file *s, void *v)
 
 			if (!clk || !clk->name || !always_on(clk->paddr))
 				continue;
+			if (types[t] == MUX_TYPE && !to_clk_mux(clk)->pid)
+				continue;	/* a test output */
 			reg = types[t] == PLL_TYPE ? clk->pll_con0 : clk->offset;
-			if ((unsigned long)reg < VMALLOC_START || (unsigned long)reg >= VMALLOC_END)
+			if (!mapped(reg))
 				continue;
 			seq_printf(s, "%-40s %08x %08x %u\n", clk->name, clk->paddr,
-				   __raw_readl(reg), ra_recalc_rate(clk->id));
+				   __raw_readl(reg), rate_of(clk->id, 0));
 		}
 	}
 
@@ -125,6 +170,9 @@ static int __init lab_init(void)
 
 	if (!of_machine_is_compatible("samsung,exynos8895"))
 		return -ENODEV;
+	get_value = (void *)kallsyms_lookup_name("ra_get_value");
+	if (!get_value)
+		return -ENOENT;
 
 	/* sign, version, total size */
 	if (!probe_kernel_read(head, (void *)ECT_VA, sizeof(head)) && !memcmp(head, "PARA", 4)) {
