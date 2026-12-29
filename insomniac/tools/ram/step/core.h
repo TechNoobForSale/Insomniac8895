@@ -1,0 +1,116 @@
+/*
+ * What s8step.ko does to the power chip's tables. test.c runs the same code on
+ * a copy of that memory. rd(offset) / wr(offset, value) come from the user of
+ * this file, offsets count from the start of the memory (0x16500000).
+ *
+ * The RAM steps 2093 and 2002 exist in the tables, but Samsung switched them
+ * off, so the bootloader never trained them: their data line corrections are
+ * empty and their PHY word names a speed the PHY was not trained at. A switch to
+ * them freezes the phone. So the slot of 2002 gets a copy of the trained 1794
+ * step, and from there only the clock goes up.
+ */
+#define FVMAP		0x9400		/* clocks: the first header is the RAM's */
+#define PLL(row)	(0x9500 + 4 * (row))	/* M << 16 | P << 8 | S */
+#define SOURCE(row)	(0x956c + 4 * (row))	/* byte 2: source of the crossbar's clock */
+#define WAIT(row)	(0x9ac8 + 4 * (row))	/* clocks per microsecond for the switch */
+#define TIMING(row)	(0x9c20 + 0x70 * (row))	/* controller */
+#define TIMING_WORDS	28
+#define PHY(row)	(0xa600 + 0x20 * (row))	/* bits 20-31: MHz, 16-19: read latency */
+#define MODE(row)	(0xa7c0 + 0x20 * (row))	/* the RAM's own mode registers */
+#define MODE_WORDS	8
+/* corrections: upper half of a word, one block for each of the four channels */
+#define READ_CORR(ch, row)	(0xab00 + 0x22c * (ch) + 0x144 + 4 * (row))
+#define WRITE_CORR(ch, row)	(0xab00 + 0x22c * (ch) + 0x178 + 4 * (row))
+
+#define SLOT	1		/* 2002 */
+#define GOOD	2		/* 1794, the fastest one that was trained */
+
+static u32 old_pll, old_source, old_wait, old_phy, old_timing[2][TIMING_WORDS], old_mode[2][MODE_WORDS];
+static u32 old_rcorr[4], old_wcorr[4];
+
+/* 0 if this is the untouched table of an Exynos 8895 */
+static int core_check(void)
+{
+	static const u32 pll[] = { 0x01e30300, 0x01ce0300, 0x019e0300 }, mhz[] = { 2093, 2002, 1794 };
+	int i, ch;
+
+	if (rd(FVMAP) != 0x02040c00 || (rd(FVMAP + 20) & 0xffff) != 0x019c || (rd(FVMAP + 20) >> 16) != 0x016c)
+		return 1;
+	for (i = 0; i < 3; i++)
+		if (rd(PLL(i)) != pll[i] || rd(PHY(i)) >> 20 != mhz[i] || rd(SOURCE(i)) != (i | (i == 2) << 16))
+			return 2 + i;
+	for (ch = 0; ch < 4; ch++)
+		if (rd(READ_CORR(ch, SLOT)) >> 16 || rd(WRITE_CORR(ch, SLOT)) >> 16)
+			return 5;
+	return 0;
+}
+static void core_save(void)
+{
+	int i, r;
+
+	old_pll = rd(PLL(SLOT));
+	old_source = rd(SOURCE(SLOT));
+	old_wait = rd(WAIT(SLOT));
+	old_phy = rd(PHY(SLOT));
+	for (r = 0; r < 2; r++) {
+		for (i = 0; i < TIMING_WORDS; i++)
+			old_timing[r][i] = rd(TIMING(r) + 4 * i);
+		for (i = 0; i < MODE_WORDS; i++)
+			old_mode[r][i] = rd(MODE(r) + 4 * i);
+	}
+	for (i = 0; i < 4; i++) {
+		old_rcorr[i] = rd(READ_CORR(i, SLOT));
+		old_wcorr[i] = rd(WRITE_CORR(i, SLOT));
+	}
+}
+static void core_restore(void)
+{
+	int i;
+
+	wr(PLL(SLOT), old_pll);
+	wr(SOURCE(SLOT), old_source);
+	wr(WAIT(SLOT), old_wait);
+	wr(PHY(SLOT), old_phy);
+	for (i = 0; i < TIMING_WORDS; i++)
+		wr(TIMING(SLOT) + 4 * i, old_timing[SLOT][i]);
+	for (i = 0; i < MODE_WORDS; i++)
+		wr(MODE(SLOT) + 4 * i, old_mode[SLOT][i]);
+	for (i = 0; i < 4; i++) {
+		wr(READ_CORR(i, SLOT), old_rcorr[i]);
+		wr(WRITE_CORR(i, SLOT), old_wcorr[i]);
+	}
+}
+/*
+ * clock	MHz, 1794 to 2093 in steps of 13 (the clock source runs at 26 MHz * M / 3)
+ * timing	whose timings: 1794, 2002 or 2093
+ * bar		crossbar: 933 (as at 1794) or 1066
+ * corr		added to the write corrections of 1794
+ */
+static int core_set(int clock, int timing, int bar, int corr)
+{
+	int from = timing == 1794 ? GOOD : timing == 2002 ? 1 : timing == 2093 ? 0 : -1, i;
+	u32 v;
+
+	if (clock < 1794 || clock > 2093 || clock % 13 || from < 0 || (bar != 933 && bar != 1066) || corr < -12 || corr > 12)
+		return -1;
+	wr(PLL(SLOT), clock * 3 / 13 << 16 | 3 << 8);
+	wr(SOURCE(SLOT), SLOT | (bar == 933) << 16);
+	wr(WAIT(SLOT), (bar == 933 ? 933 : 1000) | (clock / 2 > 1000 ? 1000 : clock / 2) << 16);
+	for (i = 0; i < TIMING_WORDS; i++)
+		wr(TIMING(SLOT) + 4 * i, from == GOOD ? rd(TIMING(GOOD) + 4 * i) : old_timing[from][i]);
+	for (i = 0; i < MODE_WORDS; i++)
+		wr(MODE(SLOT) + 4 * i, from == GOOD ? rd(MODE(GOOD) + 4 * i) : old_mode[from][i]);
+	/* the trained MHz stays, the read latency belongs to the timings */
+	v = rd(PHY(GOOD));
+	if (from != GOOD)
+		v = (v & ~0xf0000) | (old_phy & 0xf0000);
+	wr(PHY(SLOT), v);
+	for (i = 0; i < 4; i++) {
+		u32 r = rd(READ_CORR(i, GOOD)), w = rd(WRITE_CORR(i, GOOD));
+		int a = (signed char)(w >> 16) + corr, b = (signed char)(w >> 24) + corr;
+
+		wr(READ_CORR(i, SLOT), (old_rcorr[i] & 0xffff) | (r & 0xffff0000));
+		wr(WRITE_CORR(i, SLOT), (old_wcorr[i] & 0xffff) | (u32)(a & 0xff) << 16 | (u32)(b & 0xff) << 24);
+	}
+	return 0;
+}

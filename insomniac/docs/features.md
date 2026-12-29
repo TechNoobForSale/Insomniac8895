@@ -39,6 +39,7 @@ Planned: a faster crossbar between CPU, GPU and RAM. The phone always starts at 
 ## RAM and buses
 
 - The RAM starts at Samsung's maximum of 1794 MHz. 2002 MHz (800 mV) and 2093 MHz (850 mV) can be chosen as the maximum. Clocks and timings of these two steps are Samsung's own, from the tables in the phone.
+- **Known problem in 0.2: 2002 MHz freezes the phone at the moment of the switch, also at 900 mV** (seen on an SM-G950F). Samsung's voltage table marks 2002 and 2093 as off, so the bootloader never trains the RAM for them: their data line corrections are empty, and their PHY word names a speed the PHY was not trained at. `tools/ram/step` tests the other way, the trained 1794 step with a higher clock.
 - With a higher maximum, every request for 1794 MHz or more gets the maximum. The slower steps stay as they are, so the phone still saves power when it has little to do.
 - The crossbar between CPU, GPU and RAM follows the RAM: 932 MHz at 1794, 1066 MHz at 2002 and 2093. The power chip does this by itself. INT goes to 667 MHz at these two steps.
 - Before a restart and in deep sleep the RAM leaves the two steps, whatever the maximum is.

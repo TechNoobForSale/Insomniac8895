@@ -14,7 +14,7 @@ It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_
 | USB file transfer (MTP) works again | works, 0.1.1 |
 | Samsung's 546 MHz GPU step is back | works, 0.1.1 |
 | Everything can be set from ThunderTweaks or hKtweaks | works, 0.1.1 |
-| RAM at 2002 or 2093 MHz instead of 1794, selectable, never by itself | 0.2, being tested |
+| RAM above 1794 MHz, selectable, never by itself | being worked on. **In 0.2 the steps 2002 and 2093 freeze the phone, don't select them** |
 | Faster crossbar (the path from the CPU and the GPU to the RAM) | 932 to 1066 MHz comes with the faster RAM, more is planned |
 
 Every A2N feature stays.
