@@ -48,13 +48,15 @@ usb_f_dm-y			:= f_dm.o
 obj-$(CONFIG_USB_CONFIGFS_F_DM)	+= usb_f_dm.o
 usb_f_adb-y			:= f_adb.o
 obj-$(CONFIG_USB_CONFIGFS_F_ADB)+= usb_f_adb.o
-## ifeq ($(CONFIG_SEC_FACTORY),y)
+# Both files register the function "mtp", so only one of them fits in the kernel.
+# Built in, that is Samsung's one, as in Samsung's own kernel. As modules both are
+# built and the ramdisk picks the one the ROM needs.
+ifeq ($(CONFIG_USB_F_MTP),m)
 	usb_f_mtp-y                     := f_mtp.o
 	obj-$(CONFIG_USB_F_MTP)         += usb_f_mtp.o
-## else
+endif
 	usb_f_mtp_samsung-y             := f_mtp_samsung.o
 	obj-$(CONFIG_USB_F_MTP)         += usb_f_mtp_samsung.o
-## endif
 usb_f_ptp-y                     := f_ptp.o
 obj-$(CONFIG_USB_F_PTP)         += usb_f_ptp.o
 usb_f_audio_source-y            := f_audio_source.o
