@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # RAM test for the Galaxy S8 with the Insomniac kernel 0.2 or newer, needs root.
-#   sh s8_ram.sh				checks 1794, 2002 and 2093 MHz for errors, then compares the speed
+#   sh s8_ram.sh				checks 1794, 2002 and 2080 MHz for errors, then compares the speed
 #   sh s8_ram.sh check <MHz> <seconds>	only the error check at one step
 #   sh s8_ram.sh speed <MHz> <MHz> ...	only the speed, against the first step
 # Nothing stays: at the end, and after every restart, the RAM is back at its old maximum.
@@ -14,7 +14,7 @@ ROUNDS=${ROUNDS:-8}
 SEC=${SEC:-60}
 
 [ "$(id -u)" = 0 ] || { echo "This needs root: su -c \"sh $0\""; exit 1; }
-case "$(cat $M/available_frequencies 2>/dev/null)" in *2093000*) ;; *) echo "This needs the Insomniac kernel 0.2 or newer."; exit 1;; esac
+case "$(cat $M/available_frequencies 2>/dev/null)" in *2080000*) ;; *) echo "This needs the Insomniac kernel 1.0 or newer."; exit 1;; esac
 chmod 755 $D/s8ram
 say() { echo "$@"; echo "$@" >> $LOG; sync; }
 run() {
@@ -58,8 +58,8 @@ check) check $2 ${3:-$SEC};;
 speed) shift; speed "$@";;
 "")	check 1794 10
 	check 2002 $SEC
-	check 2093 $SEC
-	speed 1794 1540 2002 2093;;
+	check 2080 $SEC
+	speed 1794 1540 2002 2080;;
 *)	echo "sh s8_ram.sh [check <MHz> <seconds> | speed <MHz> <MHz> ...]";;
 esac
 finish 0

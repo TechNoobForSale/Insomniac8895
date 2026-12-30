@@ -1,5 +1,5 @@
 // RAM test for the Galaxy S8 / S8+ (Exynos 8895) with the Insomniac kernel.
-//   s8ram compare <rounds> 1794 2002 2093	speed of the CPU's and the GPU's memory
+//   s8ram compare <rounds> 1794 2002 2080	speed of the CPU's and the GPU's memory
 //   s8ram check <MHz> <seconds>		writes and checks data, CPU and GPU at once
 // Build: aarch64-linux-android28-clang -O2 -o s8ram s8ram.c -lEGL -lGLESv3
 // s8_ram.sh runs it. The steps take turns in "compare", so heat and other apps hit each of them the
@@ -26,7 +26,7 @@
 #define BUF (48 * MB)			/* GPU */
 #define ITEMS (BUF / 64)		/* one work item moves 64 bytes */
 #define NT 8
-#define TOP 2093000
+#define TOP 2080000
 #define BIG 1937000
 #define SEC 0.2
 #define MAXS 6

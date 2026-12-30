@@ -33,6 +33,7 @@
 #include <soc/samsung/tmu.h>
 #include <soc/samsung/ect_parser.h>
 #include <soc/samsung/exynos-dm.h>
+#include <soc/samsung/insomniac_ram.h>
 #include "../../soc/samsung/acpm/acpm.h"
 #include "../../soc/samsung/acpm/acpm_ipc.h"
 
@@ -516,6 +517,22 @@ static int exynos_devfreq_set_user_limit(struct device *dev, unsigned long freq,
 	return 0;
 }
 
+/* the RAM's max_freq for the kernel itself. Returns the old one, 0 only reads it */
+int exynos_devfreq_ram_max(u32 freq)
+{
+	struct exynos_devfreq_data *data = devfreq_data[DEVFREQ_MIF];
+	int old, ret = 0;
+
+	if (!data || IS_ERR_OR_NULL(data->devfreq))
+		return -EBUSY;
+
+	old = data->devfreq->max_freq;
+	if (freq && freq != old)
+		ret = exynos_devfreq_set_user_limit(data->dev, freq, true);
+
+	return ret ? ret : old;
+}
+
 /* get frequency and delay time data from string */
 static unsigned int *get_tokenized_data(const char *buf, int *num_tokens)
 {
@@ -856,6 +873,8 @@ static int exynos_devfreq_parse_ect(struct exynos_devfreq_data *data, const char
 	for (i = 0; i < dvfs_domain->num_of_level; ++i) {
 		data->opp_list[i].idx = i;
 		data->opp_list[i].freq = dvfs_domain->list_level[i].level;
+		if (data->devfreq_type == DEVFREQ_MIF && data->opp_list[i].freq == INSOMNIAC_RAM_TOP_OLD)
+			data->opp_list[i].freq = INSOMNIAC_RAM_TOP;
 		data->opp_list[i].volt = 0;
 	}
 

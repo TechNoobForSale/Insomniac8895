@@ -47,7 +47,7 @@ obj-$(CONFIG_EXYNOS_SECURE_LOG)	+= exynos-seclog.o
 obj-$(CONFIG_EXYNOS_SDM) += exynos-sdm.o
 
 # DVFS
-obj-$(CONFIG_EXYNOS_DVFS_MANAGER)	+= exynos-dm.o
+obj-$(CONFIG_EXYNOS_DVFS_MANAGER)	+= exynos-dm.o insomniac_ram.o
 
 obj-$(CONFIG_EXYNOS_MCINFO)	+= exynos-mcinfo.o
 

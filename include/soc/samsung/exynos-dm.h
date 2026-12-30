@@ -123,6 +123,8 @@ struct exynos_dm_device {
 int exynos_dm_data_init(enum exynos_dm_type dm_type,
 			u32 min_freq, u32 max_freq, u32 cur_freq);
 void exynos_dm_set_stock_max(enum exynos_dm_type dm_type, u32 freq);
+void exynos_dm_change_constraint(enum exynos_dm_type dm_type, enum exynos_dm_type slave,
+			u32 master_freq, u32 constraint_freq);
 int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,
 				struct exynos_dm_constraint *constraint);
 int unregister_exynos_dm_constraint_table(enum exynos_dm_type dm_type,

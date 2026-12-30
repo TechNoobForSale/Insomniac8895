@@ -420,6 +420,34 @@ void exynos_dm_set_stock_max(enum exynos_dm_type dm_type, u32 freq)
 }
 
 /*
+ * Changes what one step of dm_type (its frequency is master_freq) asks from slave, and
+ * the same line the other way round. It counts from the next request for dm_type on.
+ */
+void exynos_dm_change_constraint(enum exynos_dm_type dm_type, enum exynos_dm_type slave,
+				u32 master_freq, u32 constraint_freq)
+{
+	struct exynos_dm_constraint *constraint;
+	int i;
+
+	if (exynos_dm_index_validate(dm_type))
+		return;
+
+	mutex_lock(&exynos_dm->lock);
+	list_for_each_entry(constraint, &exynos_dm->dm_data[dm_type].min_clist, node) {
+		if (constraint->constraint_dm_type != slave)
+			continue;
+		for (i = 0; i < constraint->table_length; i++) {
+			if (constraint->freq_table[i].master_freq != master_freq)
+				continue;
+			constraint->freq_table[i].constraint_freq = constraint_freq;
+			if (constraint->sub_constraint)
+				constraint->sub_constraint->freq_table[i].master_freq = constraint_freq;
+		}
+	}
+	mutex_unlock(&exynos_dm->lock);
+}
+
+/*
  * 	Initialize sequence Step.2
  */
 int register_exynos_dm_constraint_table(enum exynos_dm_type dm_type,

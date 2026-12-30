@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "control": {
+  "id": "seekbar",
+  "title": "Crossbar clock, 0 = stock, 8 = 1040 MHz",
+  "description": "The way from the CPU and the GPU to the RAM, 933 MHz stock, then 949 to 1040 in steps of 13. Counts while the RAM is at 1794 or above.",
+  "min": "0",
+  "max": "8",
+  "progress": "s=$( s=$(cat /sys/kernel/insomniac/crossbar); [ $s -gt 936 ] && echo $((($s - 936) / 13)) || echo 0 )\nv=${s//[!0-9]/}\n[ \"$v\" ] && echo $((v - 0))",
+  "apply": "v=$((($1 + 0)))\n[ $v = 0 ] && v=933 || v=$((936 + 13 * v))\necho $v > /sys/kernel/insomniac/crossbar"
+ }
+}

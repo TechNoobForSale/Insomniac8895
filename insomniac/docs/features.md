@@ -10,10 +10,12 @@ The base is A2N R66 by ace2nutzer (commit `59a04194`), which itself is Samsung's
 | USB file transfer (MTP, PTP) and WireGuard are part of the kernel. In A2N they are separate files in /system, and Android has no MTP when those files don't match the kernel | 0.1 |
 | The 546 MHz GPU step is back. It was Samsung's top step. 572 MHz uses the voltage of 546 MHz, so 546 only saves power if you give it a lower voltage of its own | 0.1 |
 | Voltage tables, GPU clock range and CPU limits under the paths that ThunderTweaks and hKtweaks know | 0.1 |
-| 24 buttons for the settings those apps have no page for: [../controls](../controls) | 0.1 |
-| RAM up to 2093 MHz: `max_freq` of the RAM can be changed | 0.2 |
+| 26 buttons for the settings those apps have no page for: [../controls](../controls) | 0.1 |
+| RAM steps of 2002 and 2080 MHz: `max_freq` of the RAM can be changed | 1.0 |
+| Crossbar up to 1040 MHz, the path from the CPU and the GPU to the RAM | 1.0 |
+| RAM 2080 and crossbar 1040 come by themselves, 120 seconds after the start. A switch turns this off | 1.0 |
 
-Planned: a faster crossbar between CPU, GPU and RAM. The phone always starts at the stock clocks.
+The phone always starts at the stock clocks. The CPU and the GPU stay there, the RAM and the crossbar only for the first two minutes, see below.
 
 ## CPU
 
@@ -38,12 +40,16 @@ Planned: a faster crossbar between CPU, GPU and RAM. The phone always starts at 
 
 ## RAM and buses
 
-- The RAM starts at Samsung's maximum of 1794 MHz. 2002 MHz (800 mV) and 2093 MHz (850 mV) can be chosen as the maximum. Clocks and timings of these two steps are Samsung's own, from the tables in the phone.
-- **Known problem in 0.2: 2002 MHz freezes the phone at the moment of the switch, also at 900 mV** (seen on an SM-G950F). These steps do not only raise the RAM: they also move the crossbar to another clock source, from 933 to 1066 MHz. With `tools/ram/step` the two were tested apart: the trained 1794 step with its clock raised to 2002 MHz and the crossbar left at 933 passed 60 seconds of CPU and GPU load, 968 GB checked, 0 wrong. The same step with the crossbar at 1066 froze at once. Samsung's voltage table marks 2002 and 2093 as off, so the bootloader never trains the RAM for them either: their data line corrections are empty and their PHY word names a speed the PHY was not trained at. Whether they would run like that is not known. Don't select 2002 or 2093 in 0.2.
-- With a higher maximum, every request for 1794 MHz or more gets the maximum. The slower steps stay as they are, so the phone still saves power when it has little to do.
-- The crossbar between CPU, GPU and RAM follows the RAM: 932 MHz at 1794, 1066 MHz at 2002 and 2093. The power chip does this by itself. INT goes to 667 MHz at these two steps.
+- The RAM starts at Samsung's maximum of 1794 MHz. 2002 and 2080 MHz can be chosen as the maximum (900 mV by default). With it, every request for 1794 MHz or more gets the maximum. The slower steps stay as they are, so the phone still saves power when it has little to do.
+- The crossbar, the path from the CPU and the GPU to the RAM, starts at Samsung's 933 MHz. It can go up to 1040 MHz, separately from the RAM, and counts while the RAM is at 1794 or above. Its supply is INT's, so INT goes to 667 MHz then, with 850 mV.
+- **120 seconds after the start the kernel sets RAM 2080 and crossbar 1040 by itself**, after ThunderTweaks and hKtweaks have written their settings (10 seconds after Android is up, unless you changed that). `/sys/kernel/insomniac/boot` and the button "RAM and crossbar overclock after the boot" turn it off or change the clocks. If the last run ended in a crash, a freeze or with held keys, nothing is applied until the next ordinary restart, so a phone that can't take these clocks does not end up in a loop.
+- An app that writes the RAM's `max_freq` or the crossbar after those 120 seconds has the last word.
+- Speed on an SM-G950F against stock, RAM 2080 and crossbar 1040 together, both measured in the same run: CPU read +3.1 %, CPU write +4.7 %, CPU copy +8.3 %, CPU delay -5.4 %, GPU read +7.1 %, GPU write +12.2 %, GPU copy +6.7 %. The CPU's gain comes mostly from the crossbar, the GPU needs both.
+- Tested there for 60 seconds of CPU and GPU load, 1068 GB checked, 0 wrong. Every chip is different, and hours of use tell more than a minute.
+- 2080 takes the place of Samsung's unused 2093 step. 2093 itself freezes the phone at the switch, also at 950 mV, and so does a crossbar of 1066 MHz at 850 mV.
+- Why these steps are not simply switched on: Samsung left 2002 and 2093 off, so the bootloader never trains the RAM for them, and they move the crossbar to another clock source with 1066 MHz. This kernel fills in what is missing from the trained 1794 step and leaves the crossbar on its own source (`drivers/soc/samsung/insomniac_ram.h`). If the tables in the phone are not the known ones, nothing is changed and 1794 stays the maximum.
 - Before a restart and in deep sleep the RAM leaves the two steps, whatever the maximum is.
-- Voltages of all steps from 208 to 2093 MHz can be changed.
+- Voltages of all steps can be changed.
 - INT, camera and display buses have a voltage for each step as well.
 - With the screen off the buses go to their lowest useful clocks.
 

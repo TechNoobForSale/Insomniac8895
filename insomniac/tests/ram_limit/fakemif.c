@@ -23,6 +23,9 @@ module_param(driver, ulong, 0400);
 
 static unsigned int rate[2] = { 1794000, 667000 }, limit[2] = { 1794000, 667000 }, rows[16], nrows;
 static int sends;
+static u8 *sram;		/* /acpm.bin, the power chip's memory */
+static u32 volt667 = 793750, volt_now = 793750;
+#define SRAM(o) (*(u32 *)(sram + (o)))
 
 static int f_request(struct device_node *np, void *h, unsigned int *id, unsigned int *size) { *id = 1; *size = 4; return 0; }
 static int f_send(unsigned int ch, struct ipc_config *c)
@@ -60,9 +63,41 @@ static int f_set(unsigned int id, unsigned long r)
 	if (!(id & 1) && r > 1794000 && rate[1] < 667000)
 		pr_info("T: BAD: INT is only at %u\n", rate[1]);
 	rate[id & 1] = r;
+	if (id & 1) {
+		volt_now = r == 667000 ? volt667 : 775000;
+		return 0;
+	}
+	if (sram) {
+		int row = r == 2080000 ? 0 : r == 2002000 ? 1 : r == 1794000 ? 2 : -1;
+		u32 bar = 0;
+
+		SRAM(0x8f48) = r;
+		if (row >= 0)
+			bar = (SRAM(0x953c + 4 * (SRAM(0x956c + 4 * row) >> 8 & 0xff)) >> 16) * 13 / 4;
+		pr_info("T: chip: crossbar %u, INT %u at %u uV%s\n", bar, rate[1], volt_now,
+			bar > 933 && volt_now < 850000 ? " BAD: too little" : "");
+	}
 	return 0;
 }
 static void f_nothing(void) { }
+static u32 f_get_voltage(int id, u32 r) { return volt667; }
+static void f_update(int id, int r, int volt)
+{
+	u32 (*real)(u32) = (void *)kallsyms_lookup_name("insomniac_int_voltage");
+
+	volt667 = real(volt);
+	pr_info("T: chip: table INT %d = %u uV\n", r, volt667);
+}
+/* echo 700000 > .../int_uv: an undervolt from an app */
+static int int_uv(const char *val, const struct kernel_param *kp) { f_update(1, 667000, simple_strtoul(val, NULL, 0)); return 0; }
+static const struct kernel_param_ops uv_ops = { .set = int_uv };
+module_param_cb(int_uv, &uv_ops, NULL, 0200);
+static void __iomem *f_ioremap(phys_addr_t at, size_t size, pgprot_t prot)
+{
+	void __iomem *(*real)(phys_addr_t, size_t, pgprot_t, void *) = (void *)kallsyms_lookup_name("__ioremap_caller");
+
+	return at == 0x16500000 ? (void __iomem *)sram : real(at, size, prot, __builtin_return_address(0));
+}
 
 static int redirect(const char *name, void *to)
 {
@@ -112,6 +147,14 @@ static int __init fake_init(void)
 	redirect("cal_dfs_set_rate", f_set);
 	redirect("bts_update_scen", f_nothing);
 	redirect("ect_init_map_io", f_nothing);
+	redirect("fvmap_get_voltage", f_get_voltage);
+	redirect("update_fvmap", f_update);
+	redirect("__ioremap", f_ioremap);
+	f = filp_open("/acpm.bin", O_RDONLY, 0);
+	if (!IS_ERR(f)) {
+		sram = vzalloc(0xb400);
+		pr_info("T: acpm.bin %d bytes\n", kernel_read(f, 0, sram, 0xb400));
+	}
 	*(phys_addr_t *)ect_address = (phys_addr_t)buf;
 	pr_info("T: ect.bin %d bytes, parsed %d\n", n, parse());
 

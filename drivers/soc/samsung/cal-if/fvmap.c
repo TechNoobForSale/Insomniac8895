@@ -5,6 +5,7 @@
 #include <linux/debugfs.h>
 #include <linux/uaccess.h>
 #include <soc/samsung/cal-if.h>
+#include <soc/samsung/insomniac_ram.h>
 
 #include "fvmap.h"
 #include "cmucal.h"
@@ -238,6 +239,10 @@ void update_fvmap(int id, int rate, int volt)
 	fvmap_header = fvmap_base;
 	raw_header = sram_fvmap_base;
 
+	/* a faster crossbar needs its own voltage at this step */
+	if (id == 1 && rate == 667000)
+		volt = insomniac_int_voltage(volt);
+
 	size = cmucal_get_list_size(ACPM_VCLK_TYPE);
 
 	for (i = 0; i < size; i++) {
@@ -259,6 +264,24 @@ void update_fvmap(int id, int rate, int volt)
 			}
 		}
 	}
+}
+
+/* uV of one step, 0 = there is no such step */
+u32 fvmap_get_voltage(int id, u32 rate)
+{
+	struct fvmap_header *header = fvmap_base;
+	struct rate_volt_header *rvh;
+	int i, j;
+
+	for (i = 0; fvmap_base && i < cmucal_get_list_size(ACPM_VCLK_TYPE); i++) {
+		if (header[i].dvfs_type != id)
+			continue;
+		rvh = fvmap_base + header[i].o_ratevolt;
+		for (j = 0; j < header[i].num_of_lv; j++)
+			if (rvh->table[j].rate == rate)
+				return rvh->table[j].volt;
+	}
+	return 0;
 }
 
 /*
@@ -377,6 +400,11 @@ static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base
 						init_margin_table[i]);
 
 		for (j = 0; j < fvmap_header[i].num_of_lv; j++) {
+			/* insomniac_ram.c gives this step the clock that belongs to the name */
+			if (strcmp(vclk->name, "dvfs_mif") == 0 &&
+			    raw_rvh->table[j].rate == INSOMNIAC_RAM_TOP_OLD)
+				raw_rvh->table[j].rate = INSOMNIAC_RAM_TOP;
+
 			rvh->table[j].rate = raw_rvh->table[j].rate;
 			rvh->table[j].volt = raw_rvh->table[j].volt;
 			pr_info("  lv : [%7d], volt = %d uV\n",
@@ -432,9 +460,9 @@ static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base
 				}
 				/* hardcoded mif voltages */
 				if ((raw_rvh->table[j].rate == 2002000) && (!raw_rvh->table[j].volt))
-					raw_rvh->table[j].volt = 800000;
-				else if ((raw_rvh->table[j].rate == 2093000) && (!raw_rvh->table[j].volt))
-					raw_rvh->table[j].volt = 850000;
+					raw_rvh->table[j].volt = 900000;
+				else if ((raw_rvh->table[j].rate == INSOMNIAC_RAM_TOP) && (!raw_rvh->table[j].volt))
+					raw_rvh->table[j].volt = 900000;
 
 				/* fix min_freq */
 				vclk->min_freq = raw_rvh->table[j].rate;

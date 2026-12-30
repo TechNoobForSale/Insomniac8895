@@ -33,6 +33,7 @@
 #include "../governor.h"
 
 #include <soc/samsung/exynos-dm.h>
+#include <soc/samsung/insomniac_ram.h>
 #include <soc/samsung/ect_parser.h>
 #include "../../soc/samsung/acpm/acpm.h"
 #include "../../soc/samsung/acpm/acpm_ipc.h"
@@ -51,9 +52,10 @@ static unsigned int ect_find_constraint_freq(struct ect_minlock_domain *ect_doma
 	unsigned int i;
 
 	for (i =0; i < ect_domain->num_of_level; i++)
-		if (ect_domain->level[i].main_frequencies == freq) break;
+		if (ect_domain->level[i].main_frequencies == freq)
+			return ect_domain->level[i].sub_frequencies;
 
-	return ect_domain->level[i].sub_frequencies;
+	return 0;
 }
 #endif
 
@@ -293,12 +295,14 @@ static int exynos8895_devfreq_mif_init_freq_table(struct exynos_devfreq_data *da
 
 	/*
 	 * The first step with a voltage of its own is the stock maximum. The steps
-	 * above it have their clocks and timings in the power firmware's tables and
-	 * a voltage from fvmap.c. They are announced to the firmware and stay
-	 * selectable, but the RAM starts with the stock maximum.
+	 * above it get what they need from insomniac_ram.c and a voltage from
+	 * fvmap.c. They are announced to the firmware and stay selectable, but the
+	 * RAM starts with the stock maximum.
 	 */
-	if (max_freq < data->max_freq)
+	if (max_freq < data->max_freq) {
 		data->boot_max_freq = max_freq;
+		data->max_freq = clamp(insomniac_ram_init(), max_freq, data->max_freq);
+	}
 	if (data->max_state && data->opp_list[0].freq < data->max_freq)
 		data->max_freq = data->opp_list[0].freq;
 

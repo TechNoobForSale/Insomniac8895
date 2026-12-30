@@ -32,7 +32,7 @@ skipf=out+'/skip.json'; skip=json.load(open(skipf)) if os.path.exists(skipf) els
 def boot(sec):
     B=bytearray(D)
     byname={names.get(a):o for a,o in rela.items()}
-    for n in skip: B[byname[n]+16:byname[n]+24]=struct.pack('<Q',ret0)
+    for n in [x for x in skip if x in byname]: B[byname[n]+16:byname[n]+24]=struct.pack('<Q',ret0)
     f=out+'/Image'; open(f,'wb').write(B); mon=out+'/mon'
     if os.path.exists(mon): os.remove(mon)
     cmd=['qemu-system-aarch64','-M','virt,gic-version=3,dtb-randomness=off','-cpu','cortex-a57','-smp','20','-dtb',os.path.join(os.path.dirname(os.path.abspath(__file__)),'qemu_s8.dtb'),'-m','1024','-display','none','-action','reboot=shutdown,shutdown=pause','-serial','null','-monitor',f'unix:{mon},server,nowait','-kernel',f,'-append','ignore_loglevel initcall_debug log_buf_len=16M panic=0 '+os.environ.get('XARGS','')]

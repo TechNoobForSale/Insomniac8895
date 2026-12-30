@@ -5,6 +5,7 @@
 # Needs root, s8ram and s8step.ko in the same folder.
 #	sh s8_step.sh		start, or go on after a freeze
 #	sh s8_step.sh 2093	only the RAM at 2093: what stops it, and what helps
+#	sh s8_step.sh final	RAM 2080 and crossbar 1040 together, for a minute
 #	sh s8_step.sh stop	stop it, also when the connection was cut
 #	sh s8_step.sh new	forget earlier results
 # Every step is written to s8step.txt before it is tried. If the phone restarted in the
@@ -210,6 +211,21 @@ if [ "$1" = 2093 ]; then
 			speed 2093-search$won-1040-bandwidth "2093 2093 1040 0 $won" "RAM 2093, crossbar 1040"
 	fi
 	say "Done. Please send s8step.txt and s8look.txt."
+	finish 0
+fi
+
+# what kernel 1.0 offers as the highest: both at their top together
+if [ "$1" = final ]; then
+	top=
+	try 2080-1040 $SEC "2080 2093 1040 0" "RAM 2080, crossbar 1040" &&
+		try 2080-1040-long $LONG "2080 2093 1040 0" "RAM 2080, crossbar 1040, $LONG seconds" && top=1
+	if [ -n "$top" ]; then
+		speed bandwidth-2080-1040 "2080 2093 1040 0" "RAM 2080, crossbar 1040"
+		say "2080 with 1040 HOLDS for $LONG seconds at $RAM_MV and $BAR_MV mV."
+	else
+		say "2080 with 1040 does not hold. 2002 with 1040 did."
+	fi
+	say "Done."
 	finish 0
 fi
 

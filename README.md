@@ -2,22 +2,50 @@
 
 Insomniac kernel for the Samsung Galaxy S8 with the Exynos 8895, on Android 9.
 
-**Work in progress.** 0.1.1 runs on a phone (SM-G950F, Alexis ROM 9.3). 0.2 with the faster RAM is being tested.
+Everything A2N can do, plus a faster way to the RAM: **RAM at 2080 MHz** instead of 1794 and **the crossbar at 1040 MHz** instead of 933, set by the kernel itself two minutes after the start.
+
+## Install
+
+1. The phone has to be a Galaxy S8 with the Exynos chip (SM-G950F or SM-G950FD) on Android 9, with **A2N R66 already installed** and started once. The zip replaces the kernel and its device tree and keeps everything else, Magisk included. It checks all this and changes nothing if something doesn't fit.
+2. Make a backup of Boot in TWRP. That is also the way back.
+3. Flash `Insomniac-S8-1.0-G950F.zip` in TWRP and restart.
+4. Two minutes after the start, `cat /sys/kernel/insomniac/boot` as root should end with `applied`.
+
+If the phone freezes or restarts after those two minutes, your chip can't take these clocks. The kernel notices the crash and stays at stock until the next ordinary restart. `echo "2002 1001" > /sys/kernel/insomniac/boot` tries lower ones, `echo 0 > /sys/kernel/insomniac/boot` turns it off. Both are forgotten at a restart, so put them into an app or a script that runs at boot.
+
+**You do this at your own risk.** Every chip is different. An overclock that is too high for yours can damage the data on the phone, so keep a backup.
 
 It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_dreamlte_Kernel), release R66, with its whole history. Almost everything good in here is ace2nutzer's work. Please support the original.
 
 ## What is different from A2N
 
-| Change | State |
+| Change | Since |
 |---|---|
-| All settings are open to root, without an app that has to unlock them (`security/a2n.c`) | works, 0.1.1 |
-| USB file transfer (MTP) works again | works, 0.1.1 |
-| Samsung's 546 MHz GPU step is back | works, 0.1.1 |
-| Everything can be set from ThunderTweaks or hKtweaks | works, 0.1.1 |
-| RAM above 1794 MHz, selectable, never by itself | being worked on. **In 0.2 the steps 2002 and 2093 freeze the phone, don't select them** |
-| Faster crossbar (the path from the CPU and the GPU to the RAM) | 932 to 1066 MHz comes with the faster RAM, more is planned |
+| All settings are open to root, without an app that has to unlock them (`security/a2n.c`) | 0.1 |
+| USB file transfer (MTP) works again | 0.1 |
+| Samsung's 546 MHz GPU step is back | 0.1 |
+| Everything can be set from ThunderTweaks or hKtweaks | 0.1 |
+| RAM at 2002 and 2080 MHz | 1.0 |
+| Crossbar (the path from the CPU and the GPU to the RAM) up to 1040 MHz | 1.0 |
+| Both set by the kernel 120 seconds after the start, but not after a crash, with a switch to turn it off | 1.0 |
 
-Every A2N feature stays.
+Every A2N feature stays. [All features](insomniac/docs/features.md), [every control file](insomniac/docs/settings.md), [buttons for ThunderTweaks and hKtweaks](insomniac/controls).
+
+## Speed
+
+SM-G950F against stock, both measured in the same run with `insomniac/tools/ram/s8ram.c`, CPU and GPU clocks held equal:
+
+| GB/s | Stock 1794 / 933 | RAM 2080 / crossbar 1040 | |
+|---|---|---|---|
+| CPU read, 8 cores | 10.31 | 10.82 | +3.1 % |
+| CPU write, 8 cores | 11.10 | 11.61 | +4.7 % |
+| CPU copy, 8 cores | 7.80 | 8.46 | +8.3 % |
+| CPU delay (ns) | 169.66 | 160.65 | -5.4 % |
+| GPU read | 19.53 | 20.96 | +7.1 % |
+| GPU write | 20.95 | 23.53 | +12.2 % |
+| GPU copy | 6.50 | 6.95 | +6.7 % |
+
+The percentages are the median of the rounds, so they can differ a little from the two columns. The same settings passed 60 seconds of full CPU and GPU load with 1068 GB checked and 0 wrong.
 
 ## Building
 

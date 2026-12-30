@@ -17,6 +17,8 @@ Rules of the apps, from their source:
 import json, os, sys
 
 BAT, GPU, LED, CPU = "/sys/kernel/sec_bat/", "/sys/kernel/gpu/", "/sys/kernel/led_rgb/", "/sys/power/"
+BAR = "/sys/kernel/insomniac/crossbar"
+BOOT = "/sys/kernel/insomniac/boot"
 WIFI = "/sys/kernel/wl_android/wifi_band"
 
 
@@ -95,6 +97,12 @@ CONTROLS = {
     "wifi_band": slider("Wi-Fi band", "0 = both, 1 = only 2.4 GHz, 2 = only 5 GHz. Switch Wi-Fi off and on after a change.", 0, 2,
                         f"[ -r {WIFI} ] && (grep -q \"2.4.*5\" {WIFI} && echo 0 || (grep -q 2.4 {WIFI} && echo 1 || echo 2))",
                         f"echo $v > {WIFI}"),
+    # new ones at the end, the numbers of the others have to stay
+    "crossbar": slider("Crossbar clock, 0 = stock, 8 = 1040 MHz", "The way from the CPU and the GPU to the RAM, 933 MHz stock, then 949 to 1040 in steps of 13. Counts while the RAM is at 1794 or above.",
+                       0, 8, f"s=$(cat {BAR}); [ $s -gt 936 ] && echo $((($s - 936) / 13)) || echo 0",
+                       f"[ $v = 0 ] && v=933 || v=$((936 + 13 * v))\necho $v > {BAR}"),
+    "overclock_after_boot": switch("RAM and crossbar overclock after the boot", "On: the kernel sets RAM 2080 and crossbar 1040 MHz by itself, 120 seconds after the start, but not after a crash. Off: both stay at stock. Tick On boot to keep it off.",
+                                   f"s=$(cat {BOOT}); echo ${{s%% *}}", f"echo $1 > {BOOT}"),
 }
 
 FIRST_ID = 889501  # the apps use 1 to 10000 for buttons made by hand

@@ -14,11 +14,11 @@ hold() { printf "%08x" $1 >&5; }
 echo "T: steps: $(cat $M/available_frequencies)"; ls -l $M/max_freq $M/min_freq $I/max_freq | while read l; do echo "T: $l"; done
 exec 5> /dev/bt
 show "start (30 s of 1794 for the boot)"
-hold 2093000; show "a driver asks for 2093"
-wr max_freq 2002000; show "max 2002"
-wr max_freq 2093000; show "max 2093"
+hold 2080000; show "a driver asks for 2080"
+wr max_freq 2002000; show "max 2002"; wr max_freq 2080000; show "max 2080"
+wr max_freq 2093000; show "max 2093 is refused"
 wr max_freq 1794000; show "max 1794"
-wr max_freq 2093000
+wr max_freq 2080000
 sleep 31; hold 0; show "nobody asks"
 hold 1352000; show "ask 1352"
 hold 1540000; show "ask 1540"
@@ -29,12 +29,32 @@ wr min_freq 1540000; show "min 1540"
 wr min_freq 2002000; show "min 2002"
 wr min_freq 208000; show "min 208"
 hold 1794000; wr max_freq 1352000; show "max 1352, ask 1794"
-wr max_freq 2093000; show "max 2093 again"
+wr max_freq 2080000; show "max 2080 again"
 exec 6> /dev/btm; printf "%08x" 1540000 >&6; show "the system limits to 1540"
 exec 6>&-; show "limit gone"
 echo 533000 > $I/max_freq; echo "T: INT max_freq write -> $?"
-for i in $(seq 1 300); do case $((i % 3)) in 0) f=1794000;; 1) f=2002000;; 2) f=2093000;; esac; echo $f > $M/max_freq; hold $(( (i % 7) * 300000 )); done
-hold 0; wr max_freq 2093000; hold 1794000; show "after 300 fast changes"
+for i in $(seq 1 300); do case $((i % 3)) in 0) f=1794000;; 1) f=2002000;; 2) f=2080000;; esac; echo $f > $M/max_freq; hold $(( (i % 7) * 300000 )); done
+hold 0; wr max_freq 2080000; hold 1794000; show "after 300 fast changes"
+C=/sys/kernel/insomniac/crossbar
+bar() { echo "$1" > $C; echo "T: write crossbar [$1] -> $?, now $(cat $C)"; }
+echo "T: ---- crossbar"; hold 0; wr max_freq 1794000
+bar 1040; hold 1794000; show "1794 with 1040"
+bar "1014 860"; show "1014, other voltage while 1794 is asked for"
+bar "1040 870"; show "1040"
+echo 700000 > /sys/module/fakemif/parameters/int_uv; hold 0; hold 1794000; show "INT undervolted by an app"
+wr max_freq 2002000; show "2002 with 1040"; wr max_freq 2080000; show "2080 with 1040"
+bar 933; show "933 again"
+bar 1027; bar 1040; hold 421000; show "low"; hold 1540000; show "1540"; hold 1794000; show "up"
+for v in 940 1053 1079 0 abc "1040 1000" "1040 -5" 920; do bar "$v"; done; show "nonsense"
+for i in $(seq 1 40); do case $((i % 3)) in 0) echo 1040 > $C;; 1) echo 933 > $C;; 2) echo 1001 > $C;; esac; hold $(( (i % 7) * 300000 )); done
+bar 933; hold 1794000; show "after 40 fast changes"
+echo "T: ---- after the boot"; B=/sys/kernel/insomniac/boot
+bt() { echo "$1" > $B; echo "T: write boot [$1] -> $?: $(cat $B)"; }
+wr max_freq 1794000; bt 0; bt 1; bt abc; bt 2; bt "2093 1040"; bt "2080 1066"; bt "2002"; bt "2080 1040"
+up=$(cut -d. -f1 /proc/uptime); w=$(cat /sys/module/insomniac_ram/parameters/boot_wait); show "waiting"
+sleep $((w + 2 - up)); echo "T: $(cat $B)"; show "after the wait"; echo "T: crossbar $(cat $C)"
+bt 0; show "switched off"; echo "T: crossbar $(cat $C)"; bt "2002 1014 860"; show "2002 with 1014"; bt 1; bt "2080 1040"; show "2080 with 1040"
+wr max_freq 1794000; bar 1001; bt 0; show "off after an own choice"; echo "T: crossbar $(cat $C)"
 echo 1 > /sys/module/fakemif/parameters/action; show "restart"
 cat $M/time_in_state | while read l; do echo "T: time $l"; done
 echo "T: END"; sleep 100
