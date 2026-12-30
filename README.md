@@ -15,6 +15,34 @@ If the phone freezes or restarts after those two minutes, your chip can't take t
 
 **You do this at your own risk.** Every chip is different. An overclock that is too high for yours can damage the data on the phone, so keep a backup.
 
+## Buttons in ThunderTweaks, all at once
+
+ThunderTweaks and hKtweaks have pages for the clocks and voltages. For everything else this kernel offers, one script fills their **Custom Controls** page with 26 ready-made buttons: the overclock after the boot, the crossbar, heat limits, charging currents, battery care, apps on all cores, touch boost, torch, notification light, Wi-Fi band and more ([full list](insomniac/controls)).
+
+You need root, and this file: **[s8_controls.sh](insomniac/controls/buttons/s8_controls.sh)** (also in the release).
+
+1. Install ThunderTweaks or hKtweaks, open it once, give it root and close it.
+2. Copy `s8_controls.sh` to the phone and run it as root. From a PC:
+
+   ```
+   adb push s8_controls.sh /data/local/tmp/
+   ```
+   ```
+   adb shell su -c "sh /data/local/tmp/s8_controls.sh"
+   ```
+
+   Without a PC, put the file into Download and type this in Termux or any other terminal app:
+
+   ```
+   su -c "sh /sdcard/Download/s8_controls.sh"
+   ```
+3. It answers "26 of the kernel's buttons are in the list now". Open the app and go to **Custom Controls**.
+4. Nothing changes until you move a button. To keep a value after a restart, tick **On boot** in the menu of that button.
+
+Buttons you made yourself stay, and so does "On boot" on the ones you already use. After a kernel update, run the new file again: it only adds what is missing. The old list is kept next to the new one as `controls.json.old`.
+
+## Where it comes from
+
 It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_dreamlte_Kernel), release R66, with its whole history. Almost everything good in here is ace2nutzer's work. Please support the original.
 
 ## What is different from A2N

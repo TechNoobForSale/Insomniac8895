@@ -131,7 +131,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     body = open(os.path.join(here, "install.sh")).read()
     with open(os.path.join(out, "s8_controls.sh"), "w") as f:
-        f.write(body.replace("@ITEMS@", ",\n".join(items)).replace("@FIRST@", str(FIRST_ID)))
+        f.write(body.replace("@ITEMS@", ",\n".join(items)))
 
 
 main()
