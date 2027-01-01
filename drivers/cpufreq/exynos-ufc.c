@@ -27,6 +27,7 @@
 #include <linux/wakelock.h>
 #include <dt-bindings/clock/exynos8895.h>
 #include <soc/samsung/cal-if.h>
+#include <soc/samsung/insomniac_heat.h>
 
 #include "exynos-acme.h"
 
@@ -44,6 +45,7 @@
 #define DVFS_DEV_LOW_VOL_TRIG_MAX	(3600)	/* mV */
 int dvfs_dev_low_vol_trig = 3400; /* mV */
 static struct task_struct *vol_dvfs_thread = NULL;
+bool dvfs_vol_limited = false; /* the low battery voltage holds the clocks down */
 static struct kobject *mp_cpufreq_kobj;
 static unsigned int cpu4_dvfs_limit_freq_vol = 0;
 static unsigned int cpu0_dvfs_limit_freq_vol = 0;
@@ -73,8 +75,8 @@ DEFINE_MUTEX(dvfs_vol_lock);
 #define CPU_DVFS_TJMAX			(EXYNOS_MAX_TEMP) /* shutdown temp */
 #define CPU_DVFS_AVOID_SHUTDOWN_TEMP	(CPU_DVFS_TJMAX - 5)
 #define CPU_DVFS_RANGE_MAX_TEMP		(CPU_DVFS_AVOID_SHUTDOWN_TEMP - 5)
-#define CPU_DVFS_MARGIN_TEMP		(10)
 #define CPU_DVFS_STEP_DOWN_TEMP		(5)
+#define CPU_DVFS_LOWEST_MAX_TEMP	(45)
 #define CPU_DVFS_DEBUG			(0)
 
 /* Cluster 1 big cpu */
@@ -118,10 +120,25 @@ int cpu_dvfs_peak_temp = 0;
 static int cpu_temp = 0;
 static unsigned int cpu4_dvfs_limit_freq = 0;
 static unsigned int cpu0_dvfs_limit_freq = 0;
-static int cpu_dvfs_min_temp = 0;
 static struct task_struct *cpu_dvfs_thread = NULL;
 static struct pm_qos_request cpu_maxlock_cl0;
 static struct pm_qos_request cpu_maxlock_cl1;
+/* the heat limit has requests of its own, those above belong to the low battery voltage */
+static struct pm_qos_request cpu_heatlock_cl0;
+static struct pm_qos_request cpu_heatlock_cl1;
+static DEFINE_MUTEX(cpu_heat_lock);
+
+static const unsigned int big_steps[] = {
+	FREQ_STEP_CL1_0, FREQ_STEP_CL1_1, FREQ_STEP_CL1_2, FREQ_STEP_CL1_3, FREQ_STEP_CL1_4,
+	FREQ_STEP_CL1_5, FREQ_STEP_CL1_6, FREQ_STEP_CL1_7, FREQ_STEP_CL1_8, FREQ_STEP_CL1_9,
+	FREQ_STEP_CL1_10, FREQ_STEP_CL1_11, FREQ_STEP_CL1_12, FREQ_STEP_CL1_13,
+	FREQ_STEP_CL1_14, FREQ_STEP_CL1_15, FREQ_STEP_CL1_16, FREQ_STEP_CL1_17,
+};
+static const unsigned int lit_steps[] = {
+	FREQ_STEP_CL0_0, FREQ_STEP_CL0_1, FREQ_STEP_CL0_2, FREQ_STEP_CL0_3, FREQ_STEP_CL0_4,
+	FREQ_STEP_CL0_5, FREQ_STEP_CL0_6, FREQ_STEP_CL0_7, FREQ_STEP_CL0_8, FREQ_STEP_CL0_9,
+	FREQ_STEP_CL0_10, FREQ_STEP_CL0_11,
+};
 
 /*
  * Log2 of the number of scale size. The frequencies are scaled up or
@@ -709,9 +726,9 @@ static ssize_t show_cpu_dvfs_max_temp(struct kobject *kobj, struct attribute *at
 	sprintf(buf, "%s[dvfs_shutdown_temp]\t%u °C\n",buf, CPU_DVFS_TJMAX);
 	sprintf(buf, "%s[tjmax]\t\t%u °C\n",buf, CPU_DVFS_TJMAX);
 	sprintf(buf, "%s[cpu4_max_freq]\t%u KHz\n",buf, cpu4_max_freq);
-	sprintf(buf, "%s[cpu4_dvfs_limit_freq]\t%u KHz\n",buf, cpu4_dvfs_limit_freq);
+	sprintf(buf, "%s[cpu4_dvfs_limit_freq]\t%u KHz\n",buf, cpu4_dvfs_limit_freq ? cpu4_dvfs_limit_freq : cpu4_max_freq);
 	sprintf(buf, "%s[cpu0_max_freq]\t%u KHz\n",buf, cpu0_max_freq);
-	sprintf(buf, "%s[cpu0_dvfs_limit_freq]\t%u KHz\n",buf, cpu0_dvfs_limit_freq);
+	sprintf(buf, "%s[cpu0_dvfs_limit_freq]\t%u KHz\n",buf, cpu0_dvfs_limit_freq ? cpu0_dvfs_limit_freq : cpu0_max_freq);
 	sprintf(buf, "%s[dvfs_dev_low_vol_trig]\t%d mV\n",buf, dvfs_dev_low_vol_trig);
 	sprintf(buf, "%s[dvfs_dev_low_vol_peak]\t%d mV\n",buf, dvfs_dev_low_vol_peak);
 	sprintf(buf, "%s[cpu4_dvfs_limit_freq_vol]\t%u KHz\n",buf, cpu4_dvfs_limit_freq_vol);
@@ -730,9 +747,9 @@ static ssize_t store_cpu_dvfs_max_temp(struct kobject *kobj, struct attribute *a
 		return -EINVAL;
 #endif
 
-	if (sscanf(buf, "%d", &tmp)) {
-		if (tmp > CPU_DVFS_RANGE_MAX_TEMP) {
-			pr_err("%s: CPU DVFS: out of max range: %d C\n", __func__, (int)CPU_DVFS_RANGE_MAX_TEMP);
+	if (sscanf(buf, "%d", &tmp) == 1) {
+		if (tmp > CPU_DVFS_RANGE_MAX_TEMP || tmp < CPU_DVFS_LOWEST_MAX_TEMP) {
+			pr_err("%s: CPU DVFS: out of range: %d - %d C\n", __func__, CPU_DVFS_LOWEST_MAX_TEMP, (int)CPU_DVFS_RANGE_MAX_TEMP);
 			return -EINVAL;
 		}
 		cpu_dvfs_max_temp_user = tmp;
@@ -905,68 +922,83 @@ static ssize_t store_print_dvfs_table(struct kobject *kobj, struct attribute *at
 	return -EINVAL;
 }
 
-static void set_cpu_dvfs_limit(unsigned int cpu, unsigned int freq)
+/*
+ * The highest clock that heat and battery voltage allow right now. exynos-acme.c holds
+ * the clock under it even if the user's lowest clock is above it. 0: no limit.
+ */
+unsigned int cpu_dvfs_hard_limit(unsigned int cpu)
 {
-	if (cpu == 4) {
-		if (freq > cpu4_max_freq) {
-			cpu4_dvfs_limit_freq = cpu4_max_freq;
-			return;
-		}
+	unsigned int heat = cpu < 4 ? cpu0_dvfs_limit_freq : cpu4_dvfs_limit_freq;
+	unsigned int vol = cpu < 4 ? cpu0_dvfs_limit_freq_vol : cpu4_dvfs_limit_freq_vol;
 
-		if (freq > cpu4_dvfs_limit_freq_vol) {
-			cpu4_dvfs_limit_freq = cpu4_dvfs_limit_freq_vol;
-			return;
-		}
+	if (!dvfs_vol_limited)
+		vol = 0;
+	if (!heat || !vol)
+		return heat + vol;
+	return min(heat, vol);
+}
 
-		if (freq == cpu4_dvfs_limit_freq)
-			return;
-
-		pm_qos_update_request(&cpu_maxlock_cl1, freq);
-		cpu4_dvfs_limit_freq = freq;
-	} else {
-		if (freq > cpu0_max_freq) {
-			cpu0_dvfs_limit_freq = cpu0_max_freq;
-			return;
-		}
-
-		if (freq > cpu0_dvfs_limit_freq_vol) {
-			cpu0_dvfs_limit_freq = cpu0_dvfs_limit_freq_vol;
-			return;
-		}
-
-		if (freq == cpu0_dvfs_limit_freq)
-			return;
-
-		pm_qos_update_request(&cpu_maxlock_cl0, freq);
-		cpu0_dvfs_limit_freq = freq;
+static void set_cpu_heat_limit(unsigned int big, unsigned int lit)
+{
+	if (big != cpu4_dvfs_limit_freq) {
+		cpu4_dvfs_limit_freq = big;
+		pm_qos_update_request(&cpu_heatlock_cl1, big ? big : PM_QOS_CLUSTER1_FREQ_MAX_DEFAULT_VALUE);
+	}
+	if (lit != cpu0_dvfs_limit_freq) {
+		cpu0_dvfs_limit_freq = lit;
+		pm_qos_update_request(&cpu_heatlock_cl0, lit ? lit : PM_QOS_CLUSTER0_FREQ_MAX_DEFAULT_VALUE);
 	}
 }
 
+/* down: first the big cores, then the little ones. Up: the other way round */
+static void cpu_heat_step(int steps)
+{
+	unsigned int big = cpu4_dvfs_limit_freq, lit = cpu0_dvfs_limit_freq;
+
+	if (steps > 0) {
+		big = heat_limit(big_steps, ARRAY_SIZE(big_steps), big, cpu4_max_freq, &steps);
+		if (steps > 0)
+			lit = heat_limit(lit_steps, ARRAY_SIZE(lit_steps), lit, cpu0_max_freq, &steps);
+	} else if (steps < 0 && lit) {
+		lit = heat_limit(lit_steps, ARRAY_SIZE(lit_steps), lit, cpu0_max_freq, &steps);
+	} else if (steps < 0 && big) {
+		big = heat_limit(big_steps, ARRAY_SIZE(big_steps), big, cpu4_max_freq, &steps);
+	}
+	set_cpu_heat_limit(big, lit);
+}
+
+/*
+ * false: the user changed a temperature or a clock. The clocks that heat holds down
+ * stay down, the thread lets them up again when it is cool enough.
+ * true: the temperature goes down by a step, without touching the user's value.
+ */
 void sanitize_cpu_dvfs(bool sanitize)
 {
+	mutex_lock(&cpu_heat_lock);
 	if (!sanitize) {
 		if (cpu_dvfs_max_temp_user > CPU_DVFS_RANGE_MAX_TEMP)
 			cpu_dvfs_max_temp_user = CPU_DVFS_RANGE_MAX_TEMP;
 		cpu_dvfs_max_temp_cal = cpu_dvfs_max_temp_user;
 		cpu_dvfs_peak_temp = 0;
 
-		pm_qos_update_request(&cpu_maxlock_cl1, cpu4_max_freq);
-		cpu4_dvfs_limit_freq = cpu4_max_freq;
-
-		pm_qos_update_request(&cpu_maxlock_cl0, cpu0_max_freq);
-		cpu0_dvfs_limit_freq = cpu0_max_freq;
-	} else {
+		if (!dvfs_vol_limited) {
+			cpu4_dvfs_limit_freq_vol = cpu4_max_freq;
+			pm_qos_update_request(&cpu_maxlock_cl1, cpu4_max_freq);
+			cpu0_dvfs_limit_freq_vol = cpu0_max_freq;
+			pm_qos_update_request(&cpu_maxlock_cl0, cpu0_max_freq);
+		}
+	} else if (cpu_dvfs_max_temp_cal - CPU_DVFS_STEP_DOWN_TEMP >= CPU_DVFS_LOWEST_MAX_TEMP) {
 		cpu_dvfs_max_temp_cal -= CPU_DVFS_STEP_DOWN_TEMP;
 	}
-
-	cpu_dvfs_min_temp = (cpu_dvfs_max_temp_cal - CPU_DVFS_MARGIN_TEMP);
+	mutex_unlock(&cpu_heat_lock);
 }
 
 static int cpu_dvfs_kthread(void *nothing)
 {
-	unsigned int big_freq = 0;
-	unsigned int lit_freq = 0;
-	static int prev_temp = 0;
+	struct heat heat = { 0 };
+	bool emergency = false;
+	unsigned long then;
+	int steps;
 
 	while (!kthread_should_stop()) {
 		if (!cpu4_min_freq || !cpu0_min_freq) {
@@ -985,14 +1017,10 @@ static int cpu_dvfs_kthread(void *nothing)
 	sanitize_cpu_dvfs(false);
 	pr_info("%s: CPU DVFS: kthread started successfully.\n", __func__);
 
+	then = jiffies;
 	while (!kthread_should_stop()) {
 
 		cpu_temp = cpu_tmu_data->tmu_read(cpu_tmu_data);
-
-		if (cpu_temp == prev_temp) {
-			schedule_timeout_interruptible(msecs_to_jiffies(dvfs_sleep_time_ms));
-			continue;
-		}
 
 		if (cpu_temp > cpu_dvfs_peak_temp) {
 			cpu_dvfs_peak_temp = cpu_temp;
@@ -1015,128 +1043,24 @@ static int cpu_dvfs_kthread(void *nothing)
 			emergency_restart();
 		}
 
-		if (cpu_temp >= CPU_DVFS_AVOID_SHUTDOWN_TEMP) {
-			pr_warn("%s: CPU DVFS: CPU_DVFS_AVOID_SHUTDOWN_TEMP %u C reached! - CURR_TEMP: %d C ! - cpu_dvfs_max_temp_cal: %d C, calibrating to: %d C ... - cpu4_dvfs_limit_freq: %u KHz\n", 
-					__func__ , CPU_DVFS_AVOID_SHUTDOWN_TEMP, cpu_temp, cpu_dvfs_max_temp_cal, (cpu_dvfs_max_temp_cal - CPU_DVFS_STEP_DOWN_TEMP), cpu4_dvfs_limit_freq);
+		mutex_lock(&cpu_heat_lock);
+		steps = heat_steps(&heat, cpu_temp, cpu_dvfs_max_temp_cal, jiffies_to_msecs(jiffies - then));
+		then = jiffies;
+		if (cpu_temp >= CPU_DVFS_AVOID_SHUTDOWN_TEMP)
+			steps = ARRAY_SIZE(big_steps) + ARRAY_SIZE(lit_steps); /* all at once */
+		if (steps)
+			cpu_heat_step(steps);
+		mutex_unlock(&cpu_heat_lock);
+
+		if (cpu_temp >= CPU_DVFS_AVOID_SHUTDOWN_TEMP && !emergency) {
+			emergency = true;
 			sanitize_cpu_dvfs(true);
-			big_freq = FREQ_STEP_CL1_12;
-			lit_freq = FREQ_STEP_CL0_8;
-
-		} else if (cpu_temp >= cpu_dvfs_max_temp_cal) {
-			if (cpu4_dvfs_limit_freq >= FREQ_STEP_CL1_13)
-				big_freq = FREQ_STEP_CL1_12;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_12)
-				big_freq = FREQ_STEP_CL1_11;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_11)
-				big_freq = FREQ_STEP_CL1_10;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_10)
-				big_freq = FREQ_STEP_CL1_9;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_9)
-				big_freq = FREQ_STEP_CL1_8;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_8)
-				big_freq = FREQ_STEP_CL1_7;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_7)
-				big_freq = FREQ_STEP_CL1_6;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_6)
-				big_freq = FREQ_STEP_CL1_5;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_5)
-				big_freq = FREQ_STEP_CL1_4;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_4)
-				big_freq = FREQ_STEP_CL1_3;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_3)
-				big_freq = FREQ_STEP_CL1_2;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_2)
-				big_freq = FREQ_STEP_CL1_1;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_1)
-				big_freq = FREQ_STEP_CL1_0;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_11)
-				lit_freq = FREQ_STEP_CL0_10;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_10)
-				lit_freq = FREQ_STEP_CL0_9;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_9)
-				lit_freq = FREQ_STEP_CL0_8;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_8)
-				lit_freq = FREQ_STEP_CL0_7;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_7)
-				lit_freq = FREQ_STEP_CL0_6;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_6)
-				lit_freq = FREQ_STEP_CL0_5;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_5)
-				lit_freq = FREQ_STEP_CL0_4;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_4)
-				lit_freq = FREQ_STEP_CL0_3;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_3)
-				lit_freq = FREQ_STEP_CL0_2;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_2)
-				lit_freq = FREQ_STEP_CL0_1;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_1)
-				lit_freq = FREQ_STEP_CL0_0;
-
-		} else if (cpu_temp <= cpu_dvfs_min_temp) {
-			if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_0)
-				big_freq = FREQ_STEP_CL1_1;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_1)
-				big_freq = FREQ_STEP_CL1_2;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_2)
-				big_freq = FREQ_STEP_CL1_3;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_3)
-				big_freq = FREQ_STEP_CL1_4;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_4)
-				big_freq = FREQ_STEP_CL1_5;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_5)
-				big_freq = FREQ_STEP_CL1_6;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_6)
-				big_freq = FREQ_STEP_CL1_7;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_7)
-				big_freq = FREQ_STEP_CL1_8;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_8)
-				big_freq = FREQ_STEP_CL1_9;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_9)
-				big_freq = FREQ_STEP_CL1_10;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_10)
-				big_freq = FREQ_STEP_CL1_11;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_11)
-				big_freq = FREQ_STEP_CL1_12;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_12)
-				big_freq = FREQ_STEP_CL1_13;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_13)
-				big_freq = FREQ_STEP_CL1_14;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_14)
-				big_freq = FREQ_STEP_CL1_15;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_15)
-				big_freq = FREQ_STEP_CL1_16;
-			else if (cpu4_dvfs_limit_freq == FREQ_STEP_CL1_16)
-				big_freq = FREQ_STEP_CL1_17;
-
-			if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_0)
-				lit_freq = FREQ_STEP_CL0_1;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_1)
-				lit_freq = FREQ_STEP_CL0_2;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_2)
-				lit_freq = FREQ_STEP_CL0_3;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_3)
-				lit_freq = FREQ_STEP_CL0_4;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_4)
-				lit_freq = FREQ_STEP_CL0_5;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_5)
-				lit_freq = FREQ_STEP_CL0_6;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_6)
-				lit_freq = FREQ_STEP_CL0_7;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_7)
-				lit_freq = FREQ_STEP_CL0_8;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_8)
-				lit_freq = FREQ_STEP_CL0_9;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_9)
-				lit_freq = FREQ_STEP_CL0_10;
-			else if (cpu0_dvfs_limit_freq == FREQ_STEP_CL0_10)
-				lit_freq = FREQ_STEP_CL0_11;
+			pr_warn("%s: CPU DVFS: CPU_DVFS_AVOID_SHUTDOWN_TEMP %u C reached! - CURR_TEMP: %d C ! - lowest clocks, new cpu_dvfs_max_temp_cal: %d C\n",
+					__func__, CPU_DVFS_AVOID_SHUTDOWN_TEMP, cpu_temp, cpu_dvfs_max_temp_cal);
+		} else if (cpu_temp < cpu_dvfs_max_temp_cal) {
+			emergency = false;
 		}
 
-		prev_temp = cpu_temp;
-		if (big_freq)
-			set_cpu_dvfs_limit(4, big_freq);
-		if (lit_freq)
-			set_cpu_dvfs_limit(0, lit_freq);
 		schedule_timeout_interruptible(msecs_to_jiffies(dvfs_sleep_time_ms));
 	}
 	return 0;
@@ -1153,8 +1077,8 @@ static void set_cpu_dvfs_limit_vol(unsigned int cpu, unsigned int freq)
 		if (freq == cpu4_dvfs_limit_freq_vol)
 			return;
 
-		pm_qos_update_request(&cpu_maxlock_cl1, freq);
 		cpu4_dvfs_limit_freq_vol = freq;
+		pm_qos_update_request(&cpu_maxlock_cl1, freq);
 		pr_info("%s: VOL DVFS: vol: %d mV - cpu4_dvfs_limit_freq_vol: %u KHz\n", __func__, vol, cpu4_dvfs_limit_freq_vol);
 	} else {
 		if (freq > cpu0_max_freq) {
@@ -1165,8 +1089,8 @@ static void set_cpu_dvfs_limit_vol(unsigned int cpu, unsigned int freq)
 		if (freq == cpu0_dvfs_limit_freq_vol)
 			return;
 
-		pm_qos_update_request(&cpu_maxlock_cl0, freq);
 		cpu0_dvfs_limit_freq_vol = freq;
+		pm_qos_update_request(&cpu_maxlock_cl0, freq);
 		pr_info("%s: VOL DVFS: vol: %d mV - cpu0_dvfs_limit_freq_vol: %u KHz\n", __func__, vol, cpu0_dvfs_limit_freq_vol);
 	}
 }
@@ -1181,8 +1105,8 @@ static void set_gpu_dvfs_limit_vol(unsigned int freq)
 	if (freq == gpu_dvfs_limit_freq_vol)
 		return;
 
-	gpu_dvfs_clock_lock(GPU_DVFS_MAX_LOCK, DVFS_LOCK, freq);
 	gpu_dvfs_limit_freq_vol = freq;
+	gpu_dvfs_clock_lock(GPU_DVFS_MAX_LOCK, DVFS_LOCK, freq);
 	pr_info("%s: VOL DVFS: vol: %d mV - gpu_dvfs_limit_freq_vol: %u KHz\n", __func__, vol, gpu_dvfs_limit_freq_vol);
 }
 
@@ -1196,6 +1120,8 @@ static void sanitize_cpu_gpu_dvfs_vol_thread(struct work_struct *nothing)
 	mutex_lock(&dvfs_vol_lock);
 
 	dvfs_dev_low_vol_peak = 4400;
+
+	dvfs_vol_limited = false;
 
 	pm_qos_update_request(&cpu_maxlock_cl1, cpu4_max_freq);
 	cpu4_dvfs_limit_freq_vol = cpu4_max_freq;
@@ -1360,6 +1286,7 @@ static int vol_dvfs_kthread(void *nothing)
 
 			}
 
+			dvfs_vol_limited = true;
 			if (big_freq)
 				set_cpu_dvfs_limit_vol(4, big_freq);
 			if (gpu_freq)
@@ -1635,6 +1562,14 @@ static int __init exynos_ufc_init(void)
 			PM_QOS_CLUSTER0_FREQ_MAX_DEFAULT_VALUE);
 
 	pm_qos_add_request(&cpu_maxlock_cl1,
+			PM_QOS_CLUSTER1_FREQ_MAX,
+			PM_QOS_CLUSTER1_FREQ_MAX_DEFAULT_VALUE);
+
+	pm_qos_add_request(&cpu_heatlock_cl0,
+			PM_QOS_CLUSTER0_FREQ_MAX,
+			PM_QOS_CLUSTER0_FREQ_MAX_DEFAULT_VALUE);
+
+	pm_qos_add_request(&cpu_heatlock_cl1,
 			PM_QOS_CLUSTER1_FREQ_MAX,
 			PM_QOS_CLUSTER1_FREQ_MAX_DEFAULT_VALUE);
 

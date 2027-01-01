@@ -8,7 +8,7 @@ Everything A2N can do, plus a faster way to the RAM: **RAM at 2080 MHz** instead
 
 1. The phone has to be a Galaxy S8 with the Exynos chip (SM-G950F or SM-G950FD) on Android 9, with **A2N R66 already installed** and started once. The zip replaces the kernel and its device tree and keeps everything else, Magisk included. It checks all this and changes nothing if something doesn't fit.
 2. Make a backup of Boot in TWRP. That is also the way back.
-3. Flash `Insomniac-S8-1.0-G950F.zip` in TWRP and restart.
+3. Flash `Insomniac-S8-1.0.1-G950F.zip` in TWRP and restart.
 4. Two minutes after the start, `cat /sys/kernel/insomniac/boot` as root should end with `applied`.
 
 If the phone freezes or restarts after those two minutes, your chip can't take these clocks. The kernel notices the crash and stays at stock until the next ordinary restart. `echo "2002 1001" > /sys/kernel/insomniac/boot` tries lower ones, `echo 0 > /sys/kernel/insomniac/boot` turns it off. Both are forgotten at a restart, so put them into an app or a script that runs at boot.
@@ -56,6 +56,7 @@ It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_
 | RAM at 2002 and 2080 MHz | 1.0 |
 | Crossbar (the path from the CPU and the GPU to the RAM) up to 1040 MHz | 1.0 |
 | Both set by the kernel 120 seconds after the start, but not after a crash, with a switch to turn it off | 1.0 |
+| The heat limits of the CPU and the GPU hold at every setting. In A2N they can't go below the lowest clock, so with the lowest clock locked to the highest they do nothing | 1.0.1 |
 
 Every A2N feature stays. [All features](insomniac/docs/features.md), [every control file](insomniac/docs/settings.md), [buttons for ThunderTweaks and hKtweaks](insomniac/controls).
 
@@ -74,6 +75,10 @@ SM-G950F against stock, both measured in the same run with `insomniac/tools/ram/
 | GPU copy | 6.50 | 6.95 | +6.7 % |
 
 The percentages are the median of the rounds, so they can differ a little from the two columns. The same settings passed 60 seconds of full CPU and GPU load with 1068 GB checked and 0 wrong.
+
+## Heat
+
+The CPU and the GPU each have a limit, 70 °C after the start, up to 115 and 110 °C. Above it the clocks step down, as far as it takes, and come back 5 °C below it. [s8_heat.sh](insomniac/tools/heat/s8_heat.sh) checks it on the phone: it loads all cores for 30 seconds, shows heat and clocks every second and puts everything back.
 
 ## Building
 

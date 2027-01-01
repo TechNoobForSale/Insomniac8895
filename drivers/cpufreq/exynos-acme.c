@@ -260,6 +260,10 @@ fail_scale:
 	return ret;
 }
 
+static int exynos_cpufreq_target(struct cpufreq_policy *policy,
+					unsigned int target_freq,
+					unsigned int relation);
+
 static int update_freq(struct exynos_cpufreq_domain *domain,
 					 unsigned int freq)
 {
@@ -278,7 +282,11 @@ static int update_freq(struct exynos_cpufreq_domain *domain,
 		return 0;
 	}
 
-	ret = __cpufreq_driver_target(policy, freq, CPUFREQ_RELATION_H);
+	/* the core would lift it to the user's lowest clock, heat must get below that */
+	if (freq < policy->min && cpu_dvfs_hard_limit(policy->cpu))
+		ret = exynos_cpufreq_target(policy, freq, CPUFREQ_RELATION_H);
+	else
+		ret = __cpufreq_driver_target(policy, freq, CPUFREQ_RELATION_H);
 	cpufreq_cpu_put(policy);
 
 	return ret;
@@ -325,7 +333,7 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 				  unsigned int relation)
 {
 	struct exynos_cpufreq_domain *domain = find_domain(policy->cpu);
-	unsigned int index;
+	unsigned int index, limit;
 	int ret = 0;
 
 	if (!domain)
@@ -356,6 +364,11 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 	}
 
 	target_freq = index_to_freq(domain->freq_table, index);
+
+	/* heat and a low battery voltage win over the user's lowest clock */
+	limit = cpu_dvfs_hard_limit(policy->cpu);
+	if (limit && target_freq > limit)
+		target_freq = limit;
 
 	/* Target is same as current, skip scaling */
 	if (domain->old == target_freq)

@@ -720,6 +720,7 @@ extern unsigned int cpu4_max_freq_oc;
 extern void sanitize_cpu_dvfs(bool sanitize);
 extern void sanitize_gpu_dvfs(bool sanitize);
 extern void sanitize_cpu_gpu_dvfs_vol(void);
+extern unsigned int cpu_dvfs_hard_limit(unsigned int cpu);
 
 #ifdef CONFIG_CPU_FREQ_SUSPEND
 extern void set_suspend_cpufreq(void);

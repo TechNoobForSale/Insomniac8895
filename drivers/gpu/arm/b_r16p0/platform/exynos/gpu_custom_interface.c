@@ -40,6 +40,7 @@
 #include "gpu_ipa.h"
 #endif /* CONFIG_CPU_THERMAL_IPA */
 #include "gpu_custom_interface.h"
+#include <soc/samsung/insomniac_heat.h>
 
 #ifdef CONFIG_MALI_RT_PM
 #include <soc/samsung/exynos-pd.h>
@@ -55,8 +56,8 @@ struct exynos_context *platform = NULL;
 #define GPU_DVFS_TJMAX			(EXYNOS_MAX_TEMP - 5) /* shutdown temp */
 #define GPU_DVFS_AVOID_SHUTDOWN_TEMP	(GPU_DVFS_TJMAX - 5)
 #define GPU_DVFS_RANGE_MAX_TEMP		(GPU_DVFS_AVOID_SHUTDOWN_TEMP - 5)
-#define GPU_DVFS_MARGIN_TEMP		(10)
 #define GPU_DVFS_STEP_DOWN_TEMP		(5)
+#define GPU_DVFS_LOWEST_MAX_TEMP	(45)
 #define GPU_DVFS_DEBUG			(0)
 
 #define FREQ_STEP_0	260000
@@ -73,8 +74,8 @@ static int gpu_dvfs_max_temp_user = 70;
 int gpu_dvfs_max_temp_cal = 0;
 int gpu_dvfs_peak_temp = 0;
 static int gpu_temp = 0;
+static DEFINE_MUTEX(gpu_heat_lock);
 static unsigned int gpu_dvfs_limit_freq = 0;
-static int gpu_dvfs_min_temp = 0;
 static struct task_struct *gpu_dvfs_thread = NULL;
 
 
@@ -2147,7 +2148,7 @@ static ssize_t show_kernel_sysfs_gpu_dvfs_max_temp(struct kobject *kobj, struct 
 	sprintf(buf, "%s[dvfs_shutdown_temp]\t%u °C\n",buf, GPU_DVFS_TJMAX);
 	sprintf(buf, "%s[tjmax]\t\t%u °C\n",buf, GPU_DVFS_TJMAX);
 	sprintf(buf, "%s[gpu_max_clock]\t%u KHz\n",buf, platform->gpu_max_clock);
-	sprintf(buf, "%s[gpu_dvfs_limit_freq]\t%u KHz\n",buf, gpu_dvfs_limit_freq);
+	sprintf(buf, "%s[gpu_dvfs_limit_freq]\t%u KHz\n",buf, gpu_dvfs_limit_freq ? gpu_dvfs_limit_freq : platform->gpu_max_clock);
 	sprintf(buf, "%s[dvfs_dev_low_vol_trig]\t%d mV\n",buf, dvfs_dev_low_vol_trig);
 	sprintf(buf, "%s[dvfs_dev_low_vol_peak]\t%d mV\n",buf, dvfs_dev_low_vol_peak);
 	sprintf(buf, "%s[gpu_dvfs_limit_freq_vol]\t%u KHz\n",buf, gpu_dvfs_limit_freq_vol);
@@ -2168,9 +2169,9 @@ static ssize_t set_kernel_sysfs_gpu_dvfs_max_temp(struct kobject *kobj, struct k
 		return -EINVAL;
 #endif
 
-	if (sscanf(buf, "%u", &tmp)) {
-		if (tmp > GPU_DVFS_RANGE_MAX_TEMP) {
-			pr_err("%s: GPU DVFS: out of max range: %d C\n", __func__, (int)GPU_DVFS_RANGE_MAX_TEMP);
+	if (sscanf(buf, "%d", &tmp) == 1) {
+		if (tmp > GPU_DVFS_RANGE_MAX_TEMP || tmp < GPU_DVFS_LOWEST_MAX_TEMP) {
+			pr_err("%s: GPU DVFS: out of range: %d - %d C\n", __func__, GPU_DVFS_LOWEST_MAX_TEMP, (int)GPU_DVFS_RANGE_MAX_TEMP);
 			return -EINVAL;
 		}
 		gpu_dvfs_max_temp_user = tmp;
@@ -2187,23 +2188,45 @@ static ssize_t show_kernel_sysfs_gpu_dvfs_peak_temp(struct kobject *kobj, struct
 	return strlen(buf);
 }
 
-static void set_gpu_dvfs_limit(unsigned int freq)
-{
-	if (freq > platform->gpu_max_clock) {
-		gpu_dvfs_limit_freq = platform->gpu_max_clock;
-		return;
-	}
+static const unsigned int gpu_steps[] = {
+	FREQ_STEP_0, FREQ_STEP_1, FREQ_STEP_2, FREQ_STEP_3, FREQ_STEP_4,
+	FREQ_STEP_5, FREQ_STEP_6, FREQ_STEP_7, FREQ_STEP_8,
+};
 
-	if (freq > gpu_dvfs_limit_freq_vol) {
-		gpu_dvfs_limit_freq = gpu_dvfs_limit_freq_vol;
-		return;
-	}
+/* heat has a lock of its own, DVFS_LOCK belongs to the low battery voltage */
+static void gpu_heat_step(int steps)
+{
+	unsigned int freq = heat_limit(gpu_steps, ARRAY_SIZE(gpu_steps), gpu_dvfs_limit_freq,
+				       platform->gpu_max_clock, &steps);
 
 	if (freq == gpu_dvfs_limit_freq)
 		return;
 
-	gpu_dvfs_clock_lock(GPU_DVFS_MAX_LOCK, DVFS_LOCK, freq);
 	gpu_dvfs_limit_freq = freq;
+	if (freq)
+		gpu_dvfs_clock_lock(GPU_DVFS_MAX_LOCK, HEAT_LOCK, freq);
+	else
+		gpu_dvfs_clock_lock(GPU_DVFS_MAX_UNLOCK, HEAT_LOCK, 0);
+}
+
+/*
+ * The user's lowest clock has to stay under the limits of heat and battery voltage, also
+ * when it is written during that time. It comes back together with them.
+ */
+static void gpu_heat_min_clock(void)
+{
+	unsigned int want = min_t(unsigned int, gpu_min_freq, platform->gpu_max_clock);
+
+	if (is_suspend)		/* set_suspend_cpufreq() has changed it */
+		return;
+	if (gpu_dvfs_limit_freq)
+		want = min(want, gpu_dvfs_limit_freq);
+	if (dvfs_vol_limited && gpu_dvfs_limit_freq_vol)
+		want = min(want, gpu_dvfs_limit_freq_vol);
+	platform->gpu_min_clock = want;
+	/* fails while the GPU is off, the next check tries again */
+	if (platform->cur_clock < want && gpu_control_is_power_on(pkbdev))
+		gpu_set_target_clk_vol(want, false);
 }
 
 void sanitize_gpu_dvfs(bool sanitize)
@@ -2213,24 +2236,28 @@ void sanitize_gpu_dvfs(bool sanitize)
 		return;
 	}
 
+	mutex_lock(&gpu_heat_lock);
 	if (!sanitize) {
 		if (gpu_dvfs_max_temp_user > GPU_DVFS_RANGE_MAX_TEMP)
 			gpu_dvfs_max_temp_user = GPU_DVFS_RANGE_MAX_TEMP;
 		gpu_dvfs_max_temp_cal = gpu_dvfs_max_temp_user;
 		gpu_dvfs_peak_temp = 0;
-		gpu_dvfs_clock_lock(GPU_DVFS_MAX_LOCK, DVFS_LOCK, platform->gpu_max_clock);
-		gpu_dvfs_limit_freq = platform->gpu_max_clock;
-	} else {
+		if (!dvfs_vol_limited) {
+			gpu_dvfs_limit_freq_vol = platform->gpu_max_clock;
+			gpu_dvfs_clock_lock(GPU_DVFS_MAX_LOCK, DVFS_LOCK, platform->gpu_max_clock);
+		}
+	} else if (gpu_dvfs_max_temp_cal - GPU_DVFS_STEP_DOWN_TEMP >= GPU_DVFS_LOWEST_MAX_TEMP) {
 		gpu_dvfs_max_temp_cal -= GPU_DVFS_STEP_DOWN_TEMP;
 	}
-
-	gpu_dvfs_min_temp = (gpu_dvfs_max_temp_cal - GPU_DVFS_MARGIN_TEMP);
+	mutex_unlock(&gpu_heat_lock);
 }
 
 static int gpu_dvfs_kthread(void *nothing)
 {
-	unsigned int freq = 0;
-	static int prev_temp = 0;
+	struct heat heat = { 0 };
+	bool emergency = false;
+	unsigned long then;
+	int steps;
 
 	while (!kthread_should_stop()) {
 		if (!platform->gpu_max_clock) {
@@ -2249,14 +2276,10 @@ static int gpu_dvfs_kthread(void *nothing)
 	sanitize_gpu_dvfs(false);
 	pr_info("%s: GPU DVFS: kthread started successfully.\n", __func__);
 
+	then = jiffies;
 	while (!kthread_should_stop()) {
 
 		gpu_temp = gpu_tmu_data->tmu_read(gpu_tmu_data);
-
-		if (gpu_temp == prev_temp) {
-			schedule_timeout_interruptible(msecs_to_jiffies(dvfs_sleep_time_ms));
-			continue;
-		}
 
 		if (gpu_temp > gpu_dvfs_peak_temp) {
 			gpu_dvfs_peak_temp = gpu_temp;
@@ -2279,52 +2302,25 @@ static int gpu_dvfs_kthread(void *nothing)
 			emergency_restart();
 		}
 
-		if (gpu_temp >= GPU_DVFS_AVOID_SHUTDOWN_TEMP) {
-			pr_warn("%s: GPU DVFS: GPU_DVFS_AVOID_SHUTDOWN_TEMP %u C reached! - CURR_TEMP: %d C ! - gpu_dvfs_max_temp_cal: %d C, calibrating to: %d C ... - gpu_dvfs_limit_freq: %u KHz\n", 
-					__func__ , GPU_DVFS_AVOID_SHUTDOWN_TEMP, gpu_temp, gpu_dvfs_max_temp_cal, (gpu_dvfs_max_temp_cal - GPU_DVFS_STEP_DOWN_TEMP), gpu_dvfs_limit_freq);
-			sanitize_gpu_dvfs(true);
-			freq = FREQ_STEP_5;
+		mutex_lock(&gpu_heat_lock);
+		steps = heat_steps(&heat, gpu_temp, gpu_dvfs_max_temp_cal, jiffies_to_msecs(jiffies - then));
+		then = jiffies;
+		if (gpu_temp >= GPU_DVFS_AVOID_SHUTDOWN_TEMP)
+			steps = ARRAY_SIZE(gpu_steps); /* all at once */
+		if (steps > 0 || (steps < 0 && gpu_dvfs_limit_freq))
+			gpu_heat_step(steps);
+		gpu_heat_min_clock();
+		mutex_unlock(&gpu_heat_lock);
 
-		} else if (gpu_temp >= gpu_dvfs_max_temp_cal) {
-			if (gpu_dvfs_limit_freq == FREQ_STEP_8)
-				freq = FREQ_STEP_7;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_7)
-				freq = FREQ_STEP_6;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_6)
-				freq = FREQ_STEP_5;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_5)
-				freq = FREQ_STEP_4;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_4)
-				freq = FREQ_STEP_3;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_3)
-				freq = FREQ_STEP_2;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_2)
-				freq = FREQ_STEP_1;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_1)
-				freq = FREQ_STEP_0;
-	
-		} else if (gpu_temp <= gpu_dvfs_min_temp) {
-			if (gpu_dvfs_limit_freq == FREQ_STEP_0)
-				freq = FREQ_STEP_1;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_1)
-				freq = FREQ_STEP_2;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_2)
-				freq = FREQ_STEP_3;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_3)
-				freq = FREQ_STEP_4;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_4)
-				freq = FREQ_STEP_5;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_5)
-				freq = FREQ_STEP_6;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_6)
-				freq = FREQ_STEP_7;
-			else if (gpu_dvfs_limit_freq == FREQ_STEP_7)
-				freq = FREQ_STEP_8;
+		if (gpu_temp >= GPU_DVFS_AVOID_SHUTDOWN_TEMP && !emergency) {
+			emergency = true;
+			sanitize_gpu_dvfs(true);
+			pr_warn("%s: GPU DVFS: GPU_DVFS_AVOID_SHUTDOWN_TEMP %u C reached! - CURR_TEMP: %d C ! - lowest clock, new gpu_dvfs_max_temp_cal: %d C\n",
+					__func__, GPU_DVFS_AVOID_SHUTDOWN_TEMP, gpu_temp, gpu_dvfs_max_temp_cal);
+		} else if (gpu_temp < gpu_dvfs_max_temp_cal) {
+			emergency = false;
 		}
 
-		prev_temp = gpu_temp;
-		if (freq)
-			set_gpu_dvfs_limit(freq);
 		schedule_timeout_interruptible(msecs_to_jiffies(dvfs_sleep_time_ms));
 	}
 	return 0;

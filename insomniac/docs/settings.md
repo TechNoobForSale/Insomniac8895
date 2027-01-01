@@ -44,7 +44,7 @@ Path prefix: `/sys/devices/system/cpu/cpufreq/policy0/` (little) and `policy4/` 
 |---|---|---|
 | `cpu_lit_volt`, `cpu_big_volt` | `<kHz> <uV>`, 450000 to 1400000 uV | yes |
 | `user_cpu0_min_freq_limit`, `user_cpu4_min_freq_limit` | 0 to the top step | no |
-| `cpu_dvfs_max_temp` | °C, up to 115. Default 70 | yes |
+| `cpu_dvfs_max_temp` | °C, 45 to 115. Default 70 | yes |
 | `cpu_dvfs_peak_temp` | read only | |
 | `dvfs_dev_low_vol_trig` | battery mV, 3400 to 3600. Default 3400 | yes |
 | `dvfs_dev_low_vol_peak` | read only | |
@@ -66,7 +66,7 @@ Path prefix: `/sys/devices/system/cpu/cpufreq/policy0/` (little) and `policy4/` 
 |---|---|---|
 | `user_max_clock`, `user_min_clock` | 260000, 338000, 385000, 455000, 546000, 572000, 683000, 764000, 839000 | above 572000 |
 | `gpu_volt` | `<kHz> <uV>`, 450000 to 1000000 uV | yes |
-| `gpu_dvfs_max_temp` | °C, up to 110. Default 70 | yes |
+| `gpu_dvfs_max_temp` | °C, 45 to 110. Default 70 | yes |
 | `up_threshold` | 40 to 100. Default 85 | no |
 | `boost` | `1` or `0` | no |
 | `gpu_asv_table`, `gpu_clock`, `gpu_busy`, `gpu_tmu`, `gpu_time_in_state`, `gpu_dvfs_peak_temp` | read only | |

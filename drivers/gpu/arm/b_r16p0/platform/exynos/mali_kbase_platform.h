@@ -94,6 +94,7 @@ typedef enum {
 	ASV_CALI_LOCK,
 #endif
 	DVFS_LOCK,
+	HEAT_LOCK,
 	NUMBER_LOCK
 } gpu_dvfs_lock_type;
 

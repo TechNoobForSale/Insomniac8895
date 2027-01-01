@@ -269,12 +269,19 @@ int gpu_dvfs_clock_lock(gpu_dvfs_lock_command lock_command, gpu_dvfs_lock_type l
 		return -1;
 	}
 
-	if ((lock_type != DVFS_LOCK) && (lock_type != PMQOS_LOCK) && (lock_type != BOOST_LOCK))
+	if ((lock_type != DVFS_LOCK) && (lock_type != HEAT_LOCK) && (lock_type != PMQOS_LOCK) && (lock_type != BOOST_LOCK))
 		return 0;
 
 	switch (lock_command) {
 	case GPU_DVFS_MAX_LOCK:
 		spin_lock_irqsave(&platform->gpu_dvfs_spinlock, flags);
+		/*
+		 * Heat and a low battery voltage win over the user's lowest clock. Below it
+		 * a clock counts as invalid, so it goes down with them. The GPU DVFS thread
+		 * puts it back.
+		 */
+		if ((lock_type == DVFS_LOCK || lock_type == HEAT_LOCK) && clock > 0 && clock < platform->gpu_min_clock)
+			platform->gpu_min_clock = clock;
 		if (gpu_dvfs_get_level(clock) < 0) {
 			spin_unlock_irqrestore(&platform->gpu_dvfs_spinlock, flags);
 			GPU_LOG(DVFS_ERROR, DUMMY, 0u, 0u, "max lock error: invalid clock value %d\n", clock);

@@ -35,6 +35,7 @@ extern unsigned int dvfs_sleep_time_ms;
 extern int dvfs_dev_low_vol_peak;
 extern int dvfs_dev_low_vol_trig;
 extern unsigned int gpu_dvfs_limit_freq_vol;
+extern bool dvfs_vol_limited;
 extern void sanitize_cpu_gpu_dvfs_vol(void);
 
 #endif /* _GPU_CUSTOM_INTERFACE_H_ */

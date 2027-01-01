@@ -30,6 +30,7 @@ The phone always starts at the stock clocks. The CPU and the GPU stay there, the
 ## Heat and low battery
 
 - Samsung's CPU and GPU throttling is replaced by A2N's own: one limit for the CPU up to 115 °C and one for the GPU up to 110 °C, both 70 °C by default, with a peak reading. The chip's emergency shutdown stays above them.
+- Since 1.0.1 the limits win over the lowest clock, they no longer share their request with the low battery voltage, they look at how fast the heat rises, and they go down several steps at once if needed. At 120 °C (GPU 115 °C) everything goes to its lowest clock at once. The clocks come back 5 °C below the limit, in A2N 10 °C.
 - When the battery voltage drops under a limit (3400 to 3600 mV) under load, the clocks step down. This prevents sudden shutdowns with an old battery.
 - Samsung's over-current and battery-drop interrupts are off.
 
