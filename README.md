@@ -58,7 +58,7 @@ It is a fork of [ace2nutzer's A2N kernel](https://github.com/ace2nutzer/Samsung_
 | Both set by the kernel 120 seconds after the start, but not after a crash, with a switch to turn it off | 1.0 |
 | The heat limits of the CPU and the GPU hold at every setting. In A2N they can't go below the lowest clock, so with the lowest clock locked to the highest they do nothing | 1.0.1 |
 
-Every A2N feature stays. [All features](insomniac/docs/features.md), [every control file](insomniac/docs/settings.md), [buttons for ThunderTweaks and hKtweaks](insomniac/controls).
+Every A2N feature stays. [How the overclock works](insomniac/docs/overclock.md), [all features](insomniac/docs/features.md), [every control file](insomniac/docs/settings.md), [buttons for ThunderTweaks and hKtweaks](insomniac/controls).
 
 ## Speed
 
@@ -75,6 +75,8 @@ SM-G950F against stock, both measured in the same run with `insomniac/tools/ram/
 | GPU copy | 6.50 | 6.95 | +6.7 % |
 
 The percentages are the median of the rounds, so they can differ a little from the two columns. The same settings passed 60 seconds of full CPU and GPU load with 1068 GB checked and 0 wrong.
+
+**How it is done, and how to do it again on your own kernel or phone: [RAM and crossbar overclock, step by step](insomniac/docs/overclock.md).**
 
 ## Heat
 
